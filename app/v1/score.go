@@ -54,7 +54,7 @@ SELECT
 	scores%[1]s.300_count, scores%[1]s.100_count, scores%[1]s.50_count,
 	scores%[1]s.gekis_count, scores%[1]s.katus_count, scores%[1]s.misses_count,
 	scores%[1]s.time, scores%[1]s.play_mode, scores%[1]s.accuracy, scores%[1]s.pp,
-	scores%[1]s.completed, scores%[1]s.playback_rate,
+	scores%[1]s.completed, scores%[1]s.mods_json,
 
 	users.id, users.username, users.register_datetime, users.privileges,
 	users.latest_activity, users_stats.username_aka, users.country, COALESCE(users.name_decoration, '')
@@ -112,8 +112,9 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			s beatmapScore
-			u userData
+			s        beatmapScore
+			u        userData
+			modsJSON []byte
 		)
 		err := rows.Scan(
 			&s.ID, &s.BeatmapMD5, &s.Score.Score,
@@ -121,7 +122,7 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 			&s.Count300, &s.Count100, &s.Count50,
 			&s.CountGeki, &s.CountKatu, &s.CountMiss,
 			&s.Time, &s.PlayMode, &s.Accuracy, &s.PP,
-			&s.Completed, &s.PlaybackRate,
+			&s.Completed, &modsJSON,
 
 			&u.ID, &u.Username, &u.RegisteredOn, &u.Privileges,
 			&u.LatestActivity, &u.UsernameAKA, &u.Country, &u.NameDecoration,
@@ -131,6 +132,7 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 			continue
 		}
 		s.User = u
+		s.PlaybackRate = common.PlaybackRate(s.Mods, modsJSON)
 		s.Rank = strings.ToUpper(getrank.GetRank(
 			osuapi.Mode(s.PlayMode),
 			osuapi.Mods(s.Mods),

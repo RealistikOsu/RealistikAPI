@@ -27,7 +27,7 @@ const mostWatchedSelectBase = `
 			scores%[1]s.300_count, scores%[1]s.100_count, scores%[1]s.50_count,
 			scores%[1]s.gekis_count, scores%[1]s.katus_count, scores%[1]s.misses_count,
 			scores%[1]s.time, scores%[1]s.play_mode, scores%[1]s.accuracy, scores%[1]s.pp,
-			scores%[1]s.completed, scores%[1]s.playback_rate, scores%[1]s.watched_count,
+			scores%[1]s.completed, scores%[1]s.mods_json, scores%[1]s.watched_count,
 
 			beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 			beatmaps.song_name, beatmaps.ar, beatmaps.od, beatmaps.difficulty_std,
@@ -74,8 +74,9 @@ func MostWatchedScoresGET(md common.MethodData) common.CodeMessager {
 	var scores []mostWatchedScore
 	for rows.Next() {
 		var (
-			ms mostWatchedScore
-			b  beatmap
+			ms       mostWatchedScore
+			b        beatmap
+			modsJSON []byte
 		)
 		err = rows.Scan(
 			&ms.ID, &ms.BeatmapMD5, &ms.Score.Score,
@@ -83,7 +84,7 @@ func MostWatchedScoresGET(md common.MethodData) common.CodeMessager {
 			&ms.Count300, &ms.Count100, &ms.Count50,
 			&ms.CountGeki, &ms.CountKatu, &ms.CountMiss,
 			&ms.Time, &ms.PlayMode, &ms.Accuracy, &ms.PP,
-			&ms.Completed, &ms.PlaybackRate, &ms.WatchedCount,
+			&ms.Completed, &modsJSON, &ms.WatchedCount,
 
 			&b.BeatmapID, &b.BeatmapsetID, &b.BeatmapMD5,
 			&b.SongName, &b.AR, &b.OD, &b.Diff2.STD,
@@ -97,6 +98,7 @@ func MostWatchedScoresGET(md common.MethodData) common.CodeMessager {
 		}
 		b.Difficulty = b.Diff2.STD
 		ms.Beatmap = b
+		ms.PlaybackRate = common.PlaybackRate(ms.Mods, modsJSON)
 		ms.Rank = strings.ToUpper(getrank.GetRank(
 			osuapi.Mode(ms.PlayMode),
 			osuapi.Mods(ms.Mods),

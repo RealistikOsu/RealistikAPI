@@ -35,7 +35,7 @@ func getUserX(c *fasthttp.RequestCtx, db *sqlx.DB, orderBy string, limit int) {
 			scores.300_count, scores.100_count, scores.50_count,
 			scores.gekis_count, scores.katus_count, scores.misses_count,
 			scores.full_combo, scores.mods, users.id, scores.time,
-			scores.pp, scores.accuracy, scores.playback_rate
+			scores.pp, scores.accuracy, scores.mods_json
 		FROM scores
 		LEFT JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 		LEFT JOIN users ON scores.userid = users.id
@@ -60,13 +60,14 @@ func getUserX(c *fasthttp.RequestCtx, db *sqlx.DB, orderBy string, limit int) {
 			fc       bool
 			mods     int
 			bid      *int
+			modsJSON []byte
 		)
 		err := rows.Scan(
 			&bid, &curscore.Score.Score, &curscore.MaxCombo,
 			&curscore.Count300, &curscore.Count100, &curscore.Count50,
 			&curscore.CountGeki, &curscore.CountKatu, &curscore.CountMiss,
 			&fc, &mods, &curscore.UserID, &rawTime,
-			&curscore.PP, &acc, &curscore.PlaybackRate,
+			&curscore.PP, &acc, &modsJSON,
 		)
 		if err != nil {
 			json(c, 200, defaultResponse)
@@ -80,6 +81,7 @@ func getUserX(c *fasthttp.RequestCtx, db *sqlx.DB, orderBy string, limit int) {
 		}
 		curscore.FullCombo = osuapi.OsuBool(fc)
 		curscore.Mods = osuapi.Mods(mods)
+		curscore.PlaybackRate = common.PlaybackRate(mods, modsJSON)
 		curscore.Date = osuapi.MySQLDate(rawTime)
 		curscore.Rank = strings.ToUpper(getrank.GetRank(
 			osuapi.Mode(m),

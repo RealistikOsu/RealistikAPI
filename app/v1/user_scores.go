@@ -27,7 +27,7 @@ const userScoreSelectBase = `
 			scores%[1]s.300_count, scores%[1]s.100_count, scores%[1]s.50_count,
 			scores%[1]s.gekis_count, scores%[1]s.katus_count, scores%[1]s.misses_count,
 			scores%[1]s.time, scores%[1]s.play_mode, scores%[1]s.accuracy, scores%[1]s.pp,
-			scores%[1]s.completed, scores%[1]s.playback_rate,
+			scores%[1]s.completed, scores%[1]s.mods_json,
 
 			beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 			beatmaps.song_name, beatmaps.ar, beatmaps.od, beatmaps.difficulty_std,
@@ -100,8 +100,9 @@ func userScoresPuts(md common.MethodData, rx int, whereClause string, params ...
 	var scores []userScore
 	for rows.Next() {
 		var (
-			us userScore
-			b  beatmap
+			us       userScore
+			b        beatmap
+			modsJSON []byte
 		)
 		err = rows.Scan(
 			&us.ID, &us.BeatmapMD5, &us.Score.Score,
@@ -109,7 +110,7 @@ func userScoresPuts(md common.MethodData, rx int, whereClause string, params ...
 			&us.Count300, &us.Count100, &us.Count50,
 			&us.CountGeki, &us.CountKatu, &us.CountMiss,
 			&us.Time, &us.PlayMode, &us.Accuracy, &us.PP,
-			&us.Completed, &us.PlaybackRate,
+			&us.Completed, &modsJSON,
 
 			&b.BeatmapID, &b.BeatmapsetID, &b.BeatmapMD5,
 			&b.SongName, &b.AR, &b.OD, &b.Diff2.STD,
@@ -123,6 +124,7 @@ func userScoresPuts(md common.MethodData, rx int, whereClause string, params ...
 		}
 		b.Difficulty = b.Diff2.STD
 		us.Beatmap = b
+		us.PlaybackRate = common.PlaybackRate(us.Mods, modsJSON)
 		us.Rank = strings.ToUpper(getrank.GetRank(
 			osuapi.Mode(us.PlayMode),
 			osuapi.Mods(us.Mods),
