@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
-
-	"github.com/RealistikOsu/RealistikAPI/common"
 )
 
 // SubscribeMultiMatches subscribes to receiving information from completed
@@ -33,12 +31,8 @@ var multiSubscriptionsMtx = new(sync.RWMutex)
 
 func matchRetriever() {
 	ps := red.Subscribe(context.Background(), "api:mp_complete_match")
-	for {
-		msg, err := ps.ReceiveMessage(context.Background())
-		if err != nil {
-			common.GenericError(err)
-			return
-		}
+	// Unlike ReceiveMessage, the channel reconnects after an error.
+	for msg := range ps.Channel() {
 		go handleNewMultiGame(msg.Payload)
 	}
 }

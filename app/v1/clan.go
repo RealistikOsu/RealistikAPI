@@ -6,8 +6,6 @@ import (
 	"math"
 	"sort"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/RealistikOsu/RealistikAPI/common"
 )
 
@@ -83,133 +81,53 @@ type megaStats struct {
 	Clans []clanLbSingle `json:"clans"`
 }
 
-const RXClanQuery = `SELECT uc.clan AS clan_id, users.id, users.username, users.register_datetime, users.privileges,
-latest_activity, rx_stats.username_aka,
-
-users.country, rx_stats.user_color,
-rx_stats.ranked_score_std, rx_stats.total_score_std, rx_stats.pp_std, rx_stats.playcount_std, rx_stats.replays_watched_std, rx_stats.total_hits_std,
-rx_stats.ranked_score_taiko, rx_stats.total_score_taiko, rx_stats.pp_taiko, rx_stats.playcount_taiko, rx_stats.replays_watched_taiko,rx_stats.total_hits_taiko,
-rx_stats.ranked_score_ctb, rx_stats.total_score_ctb, rx_stats.pp_ctb, rx_stats.playcount_ctb, rx_stats.replays_watched_ctb, rx_stats.total_hits_ctb,
-rx_stats.ranked_score_mania, rx_stats.total_score_mania, rx_stats.pp_mania, rx_stats.playcount_mania, rx_stats.replays_watched_mania, rx_stats.total_hits_mania
-
+// clanStatsQuery returns every member of every clan with the chosen mode's
+// stats, best first, so that one query serves all the clans.
+const clanStatsQuery = `SELECT uc.clan, s.pp_%[1]s, s.ranked_score_%[1]s, s.total_score_%[1]s, s.playcount_%[1]s
 FROM user_clans uc
-INNER JOIN users
-ON users.id = uc.user
-INNER JOIN rx_stats ON rx_stats.id = uc.user
-WHERE uc.clan IN (?) AND privileges & 1 = 1
-`
+INNER JOIN users ON users.id = uc.user
+INNER JOIN %[2]s s ON s.id = uc.user
+WHERE users.privileges & 1 = 1
+ORDER BY s.pp_%[1]s DESC`
 
-const VNClanQuery = `SELECT uc.clan AS clan_id, users.id, users.username, users.register_datetime, users.privileges,
-latest_activity, users_stats.username_aka,
-
-users.country, users_stats.user_color,
-users_stats.ranked_score_std, users_stats.total_score_std, users_stats.pp_std, users_stats.playcount_std, users_stats.replays_watched_std, users_stats.total_hits_std,
-users_stats.ranked_score_taiko, users_stats.total_score_taiko, users_stats.pp_taiko, users_stats.playcount_taiko, users_stats.replays_watched_taiko,users_stats.total_hits_taiko,
-users_stats.ranked_score_ctb, users_stats.total_score_ctb, users_stats.pp_ctb, users_stats.playcount_ctb, users_stats.replays_watched_ctb, users_stats.total_hits_ctb,
-users_stats.ranked_score_mania, users_stats.total_score_mania, users_stats.pp_mania, users_stats.playcount_mania, users_stats.replays_watched_mania, users_stats.total_hits_mania
-
-FROM user_clans uc
-INNER JOIN users
-ON users.id = uc.user
-INNER JOIN users_stats ON users_stats.id = uc.user
-WHERE uc.clan IN (?) AND privileges & 1 = 1
-`
-
-const APClanQuery = `SELECT uc.clan AS clan_id, users.id, users.username, users.register_datetime, users.privileges,
-latest_activity, ap_stats.username_aka,
-
-users.country, ap_stats.user_color,
-ap_stats.ranked_score_std, ap_stats.total_score_std, ap_stats.pp_std, ap_stats.playcount_std, ap_stats.replays_watched_std, ap_stats.total_hits_std,
-ap_stats.ranked_score_taiko, ap_stats.total_score_taiko, ap_stats.pp_taiko, ap_stats.playcount_taiko, ap_stats.replays_watched_taiko,ap_stats.total_hits_taiko,
-ap_stats.ranked_score_ctb, ap_stats.total_score_ctb, ap_stats.pp_ctb, ap_stats.playcount_ctb, ap_stats.replays_watched_ctb, ap_stats.total_hits_ctb,
-ap_stats.ranked_score_mania, ap_stats.total_score_mania, ap_stats.pp_mania, ap_stats.playcount_mania, ap_stats.replays_watched_mania, ap_stats.total_hits_mania
-
-FROM user_clans uc
-INNER JOIN users
-ON users.id = uc.user
-INNER JOIN ap_stats ON ap_stats.id = uc.user
-WHERE uc.clan IN (?) AND privileges & 1 = 1
-`
-
-// clanStatsMember is a clan member row enriched with the clan they belong
-// to, so all clans' members can be fetched in a single query instead of
-// issuing one query per clan (the previous behaviour: an O(clans) fan-out of
-// blocking DB round-trips on every /clans/stats/all request).
-type clanStatsMember struct {
-	userNotFullResponse
-	ClanID int `db:"clan_id"`
-}
-
-// clanQueryForRx returns the member-stats query for the given relax/autopilot mode.
-func clanQueryForRx(rx int) string {
+func clanStatsTable(rx int) string {
 	switch rx {
 	case 1:
-		return RXClanQuery
+		return "rx_stats"
 	case 2:
-		return APClanQuery
+		return "ap_stats"
 	default:
-		return VNClanQuery
+		return "users_stats"
 	}
 }
 
-// loadClanStats fetches every member of the given clans in one query and
-// aggregates each clan's weighted pp (0.95 decay per rank position, matching
-// the per-clan pp weighting used elsewhere) plus ranked score/total
-// score/playcount totals for the given mode.
-func loadClanStats(md common.MethodData, clanIDs []int, rx int, mode string) (map[int]modeData, error) {
-	stats := make(map[int]modeData, len(clanIDs))
-	if len(clanIDs) == 0 {
-		return stats, nil
-	}
-
-	query, params, err := sqlx.In(clanQueryForRx(rx), clanIDs)
+// loadClanStats aggregates each clan's weighted pp (0.95 decay per rank
+// position, matching the per-clan pp weighting used elsewhere) plus ranked
+// score/total score/playcount totals for the given mode.
+func loadClanStats(md common.MethodData, rx int, mode string) (map[int]modeData, error) {
+	rows, err := md.DB.Query(fmt.Sprintf(clanStatsQuery, mode, clanStatsTable(rx)))
 	if err != nil {
 		return nil, err
 	}
-	var members []clanStatsMember
-	if err := md.DB.Select(&members, md.DB.Rebind(query), params...); err != nil {
-		return nil, err
-	}
+	defer rows.Close()
 
-	byClan := make(map[int][]clanStatsMember)
-	for _, m := range members {
-		byClan[m.ClanID] = append(byClan[m.ClanID], m)
-	}
-
-	for clanID, cm := range byClan {
-		switch mode {
-		case "taiko":
-			sort.Slice(cm, func(i, j int) bool { return cm[i].PpTaiko > cm[j].PpTaiko })
-		case "ctb":
-			sort.Slice(cm, func(i, j int) bool { return cm[i].PpCtb > cm[j].PpCtb })
-		case "mania":
-			sort.Slice(cm, func(i, j int) bool { return cm[i].PpMania > cm[j].PpMania })
-		default:
-			sort.Slice(cm, func(i, j int) bool { return cm[i].PpStd > cm[j].PpStd })
+	stats := make(map[int]modeData)
+	counted := make(map[int]int)
+	for rows.Next() {
+		var clan, pp, playcount int
+		var rankedScore, totalScore uint64
+		if err := rows.Scan(&clan, &pp, &rankedScore, &totalScore, &playcount); err != nil {
+			return nil, err
 		}
-
-		var d modeData
-		for idx, u := range cm {
-			var pp, playcount int
-			var rankedScore, totalScore uint64
-			switch mode {
-			case "taiko":
-				pp, rankedScore, totalScore, playcount = u.PpTaiko, u.RankedScoreTaiko, u.TotalScoreTaiko, u.PlaycountTaiko
-			case "ctb":
-				pp, rankedScore, totalScore, playcount = u.PpCtb, u.RankedScoreCtb, u.TotalScoreCtb, u.PlaycountCtb
-			case "mania":
-				pp, rankedScore, totalScore, playcount = u.PpMania, u.RankedScoreMania, u.TotalScoreMania, u.PlaycountMania
-			default:
-				pp, rankedScore, totalScore, playcount = u.PpStd, u.RankedScoreStd, u.TotalScoreStd, u.PlaycountStd
-			}
-			d.PP += int(float64(pp) * math.Pow(0.95, float64(idx)))
-			d.RankedScore += rankedScore
-			d.TotalScore += totalScore
-			d.PlayCount += playcount
-		}
-		stats[clanID] = d
+		d := stats[clan]
+		d.PP += int(float64(pp) * math.Pow(0.95, float64(counted[clan])))
+		d.RankedScore += rankedScore
+		d.TotalScore += totalScore
+		d.PlayCount += playcount
+		stats[clan] = d
+		counted[clan]++
 	}
-	return stats, nil
+	return stats, rows.Err()
 }
 
 func AllClanStatsGET(md common.MethodData) common.CodeMessager {
@@ -248,11 +166,7 @@ func AllClanStatsGET(md common.MethodData) common.CodeMessager {
 	rx := common.Int(md.Query("rx"))
 	n := modeName(mode)
 
-	clanIDs := make([]int, len(r.Clans))
-	for i, c := range r.Clans {
-		clanIDs[i] = c.ID
-	}
-	stats, err := loadClanStats(md, clanIDs, rx, n)
+	stats, err := loadClanStats(md, rx, n)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -317,11 +231,7 @@ func TotalClanStatsGET(md common.MethodData) common.CodeMessager {
 	rx := common.Int(md.Query("rx"))
 	n := modeName(m)
 
-	clanIDs := make([]int, len(r.Clans))
-	for i, c := range r.Clans {
-		clanIDs[i] = c.ID
-	}
-	stats, err := loadClanStats(md, clanIDs, rx, n)
+	stats, err := loadClanStats(md, rx, n)
 	if err != nil {
 		md.Err(err)
 		return Err500

@@ -2,6 +2,7 @@ package v1
 
 import (
 	"database/sql"
+	"sync"
 	"time"
 
 	"github.com/RealistikOsu/RealistikAPI/common"
@@ -20,17 +21,24 @@ type Achievement struct {
 // amount of time.
 func LoadAchievementsEvery(db *sqlx.DB, d time.Duration) {
 	for {
-		achievs = nil
-		err := db.Select(&achievs,
+		var loaded []Achievement
+		err := db.Select(&loaded,
 			"SELECT `id`, `name`, `desc`, `file` FROM `ussr_achievements` ORDER BY `id` ASC")
 		if err != nil {
 			common.GenericError(err)
+		} else {
+			achievsMtx.Lock()
+			achievs = loaded
+			achievsMtx.Unlock()
 		}
 		time.Sleep(d)
 	}
 }
 
-var achievs []Achievement
+var (
+	achievsMtx sync.RWMutex
+	achievs    []Achievement
+)
 
 type userAchievement struct {
 	Achievement
@@ -66,13 +74,12 @@ func UserAchievementsGET(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 
-	var achi_ids2 []int
-	for _, achi := range users_achi {
-		achi_ids2 = append(achi_ids2, achi.ID)
-	}
+	achievsMtx.RLock()
+	all := achievs
+	achievsMtx.RUnlock()
 
-	resp := userAchievementsResponse{Achievements: make([]userAchievement, 0, len(achievs))}
-	for _, achi := range achievs {
+	resp := userAchievementsResponse{Achievements: make([]userAchievement, 0, len(all))}
+	for _, achi := range all {
 		// for _, achi2 := range users_achi {
 		// 	// if inInt(achi.ID, achi2) {
 		// 	// 	resp.Achievements = append(resp.Achievements, userAchievement{achi, achi2})

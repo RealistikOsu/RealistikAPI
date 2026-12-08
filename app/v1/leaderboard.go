@@ -319,35 +319,42 @@ func fillLeaderboardRanks(r *redis.Client, keyPrefix, mode string, users []leade
 	}
 }
 
-func leaderboardPosition(r *redis.Client, mode string, user int) *int {
-	return _position(r, "ripple:leaderboard:"+mode, user)
+// fillUserLevelsAndRanks works out one user's level in every mode, and fetches
+// their global and country ranks in a single redis pipeline.
+func fillUserLevelsAndRanks(r *redis.Client, stats *generalStats, user int, country string) {
+	ctx := context.Background()
+	pipe := r.Pipeline()
+	member := strconv.Itoa(user)
+
+	type pendingRank struct {
+		stats           *modeData
+		global, country *redis.IntCmd
+	}
+	var pending []pendingRank
+	for rx, s := range [...]*userStats{&stats.Vanilla, &stats.Relax, &stats.Autopilot} {
+		for modeID, m := range [...]*modeData{&s.STD, &s.Taiko, &s.CTB, &s.Mania} {
+			m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
+			key := leaderboardKeyPrefix(rx) + modeName(modeID)
+			pending = append(pending, pendingRank{
+				m,
+				pipe.ZRevRank(ctx, key, member),
+				pipe.ZRevRank(ctx, key+":"+strings.ToLower(country), member),
+			})
+		}
+	}
+	// Each command carries its own error.
+	pipe.Exec(ctx)
+
+	for _, p := range pending {
+		p.stats.GlobalLeaderboardRank = position(p.global)
+		p.stats.CountryLeaderboardRank = position(p.country)
+	}
 }
 
-func countryPosition(r *redis.Client, mode string, user int, country string) *int {
-	return _position(r, "ripple:leaderboard:"+mode+":"+strings.ToLower(country), user)
-}
-
-func relaxboardPosition(r *redis.Client, mode string, user int) *int {
-	return _position(r, "ripple:leaderboard_relax:"+mode, user)
-}
-
-func autoPosition(r *redis.Client, mode string, user int) *int {
-	return _position(r, "ripple:leaderboard_ap:"+mode, user)
-}
-
-func rxcountryPosition(r *redis.Client, mode string, user int, country string) *int {
-	return _position(r, "ripple:leaderboard_relax:"+mode+":"+strings.ToLower(country), user)
-}
-
-func apcountryPosition(r *redis.Client, mode string, user int, country string) *int {
-	return _position(r, "ripple:leaderboard_ap:"+mode+":"+strings.ToLower(country), user)
-}
-
-func _position(r *redis.Client, key string, user int) *int {
-	res := r.ZRevRank(context.Background(), key, strconv.Itoa(user))
-	if res.Err() == redis.Nil {
+func position(cmd *redis.IntCmd) *int {
+	if cmd.Err() == redis.Nil {
 		return nil
 	}
-	x := int(res.Val()) + 1
+	x := int(cmd.Val()) + 1
 	return &x
 }

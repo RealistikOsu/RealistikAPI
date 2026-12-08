@@ -127,7 +127,6 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.POSTMethod("/api/v1/users/manage/set_allowed", v1.UserManageSetAllowedPOST, common.PrivilegeManageUser)
 		r.POSTMethod("/api/v1/users/edit", v1.UserEditPOST, common.PrivilegeManageUser)
 		r.POSTMethod("/api/v1/users/wipe", v1.WipeUserPOST, common.PrivilegeManageUser)
-		r.POSTMethod("/api/v1/scores/reports", v1.ScoreReportPOST, common.PrivilegeManageUser)
 
 		// M E T A
 		// E     T    "wow thats so meta"
@@ -152,7 +151,6 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/hmrapi/topdonors", hmrapi.TopDonorsGET)
 		r.Method("/api/v1/hmrapi/top_beatmaps", hmrapi.Beatmaps5GET)
 		r.Method("/api/v1/hmrapi/top_plays", hmrapi.TopPlaysGET)
-		r.Method("/api/v1/users/get_activity", hmrapi.LogsGET)
 		r.Method("/api/v1/mitsuha/followers_friends", mitsuha.FollowersGET)
 	}
 

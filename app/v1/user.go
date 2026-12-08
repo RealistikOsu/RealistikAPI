@@ -9,7 +9,6 @@ import (
 
 	"github.com/RealistikOsu/RealistikAPI/common"
 	"github.com/jmoiron/sqlx"
-	"zxq.co/ripple/ocl"
 )
 
 type userData struct {
@@ -401,38 +400,7 @@ LIMIT 1
 		r.CustomBadge = &b
 	}
 
-	for modeID, m := range [...]*modeData{&r.Stats.Vanilla.STD, &r.Stats.Vanilla.Taiko, &r.Stats.Vanilla.CTB, &r.Stats.Vanilla.Mania} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-
-		if i := leaderboardPosition(md.R, modeName(modeID), r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := countryPosition(md.R, modeName(modeID), r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
-	}
-	// I'm sorry for this horribleness but ripple and past mistakes have forced my hand
-	for modeID, m := range [...]*modeData{&r.Stats.Relax.STD, &r.Stats.Relax.Taiko, &r.Stats.Relax.CTB, &r.Stats.Relax.Mania} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-
-		if i := relaxboardPosition(md.R, modeName(modeID), r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := rxcountryPosition(md.R, modeName(modeID), r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
-	}
-	// I'm sorry for this horribleness but ripple and past mistakes have forced my hand
-	for modeID, m := range [...]*modeData{&r.Stats.Autopilot.STD, &r.Stats.Autopilot.Taiko, &r.Stats.Autopilot.CTB, &r.Stats.Autopilot.Mania} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-
-		if i := autoPosition(md.R, modeName(modeID), r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := apcountryPosition(md.R, modeName(modeID), r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
-	}
+	fillUserLevelsAndRanks(md.R, &r.Stats, r.ID, r.Country)
 
 	if rows, err := md.DB.Query("SELECT b.id, b.name, b.icon FROM user_badges ub "+
 		"LEFT JOIN badges b ON ub.badge = b.id WHERE user = ?", r.ID); err != nil {
@@ -566,15 +534,16 @@ type lookupUser struct {
 	NameDecoration string `json:"name_decoration"`
 }
 
+var likeEscaper = strings.NewReplacer(
+	"%", "\\%",
+	"_", "\\_",
+	"\\", "\\\\",
+)
+
 // UserLookupGET does a quick lookup of users beginning with the passed
 // querystring value name.
 func UserLookupGET(md common.MethodData) common.CodeMessager {
-	name := common.SafeUsername(md.Query("name"))
-	name = strings.NewReplacer(
-		"%", "\\%",
-		"_", "\\_",
-		"\\", "\\\\",
-	).Replace(name)
+	name := likeEscaper.Replace(common.SafeUsername(md.Query("name")))
 	if name == "" {
 		return common.SimpleResponse(400, "please provide an username to start searching")
 	}

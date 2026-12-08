@@ -58,12 +58,8 @@ var scoreSubscriptionsMtx = new(sync.RWMutex)
 
 func scoreRetriever() {
 	ps := red.Subscribe(context.Background(), "api:score_submission")
-	for {
-		msg, err := ps.ReceiveMessage(context.Background())
-		if err != nil {
-			common.GenericError(err)
-			return
-		}
+	// Unlike ReceiveMessage, the channel reconnects after an error.
+	for msg := range ps.Channel() {
 		go handleNewScore(msg.Payload)
 	}
 }
@@ -88,6 +84,16 @@ type scoreJSON struct {
 
 func handleNewScore(id string) {
 	defer catchPanic()
+
+	scoreSubscriptionsMtx.RLock()
+	cp := make([]scoreSubscription, len(scoreSubscriptions))
+	copy(cp, scoreSubscriptions)
+	scoreSubscriptionsMtx.RUnlock()
+
+	if len(cp) == 0 {
+		return
+	}
+
 	var s score
 	err := db.Get(&s, `
 SELECT
@@ -118,11 +124,6 @@ WHERE s.id = ?`, id)
 		UserID: s.UserID,
 		User:   s.scoreUser,
 	}
-
-	scoreSubscriptionsMtx.RLock()
-	cp := make([]scoreSubscription, len(scoreSubscriptions))
-	copy(cp, scoreSubscriptions)
-	scoreSubscriptionsMtx.RUnlock()
 
 	for _, el := range cp {
 		if len(el.Users) > 0 && !scoreUserValid(el.Users, sj) {

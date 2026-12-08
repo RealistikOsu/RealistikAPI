@@ -2,12 +2,15 @@ package websockets
 
 import (
 	"encoding/json"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/leavengood/websocket"
 )
+
+const writeTimeout = 10 * time.Second
 
 var stepNumber uint64
 
@@ -28,7 +31,13 @@ func handler(rawConn *websocket.Conn) {
 		step | uint64(time.Now().UnixNano()<<10),
 		false,
 		nil,
+		false,
 	}
+	defer func() {
+		c.Mtx.Lock()
+		c.closed = true
+		c.Mtx.Unlock()
+	}()
 
 	c.WriteJSON(TypeConnected, nil)
 
@@ -37,7 +46,9 @@ func handler(rawConn *websocket.Conn) {
 	for {
 		var i incomingMessage
 		err := c.Conn.ReadJSON(&i)
-		if _, ok := err.(*websocket.CloseError); ok {
+		// A broken connection returns the same error to every further read.
+		switch err.(type) {
+		case *websocket.CloseError, net.Error:
 			return
 		}
 		if err != nil {
@@ -61,12 +72,22 @@ type conn struct {
 	ID                uint64
 	RestrictedVisible bool
 	User              *websocketUser
+	closed            bool
 }
 
 func (c *conn) WriteJSON(t string, data interface{}) error {
 	c.Mtx.Lock()
+	defer c.Mtx.Unlock()
+	// fasthttp recycles the connection once the handler has returned.
+	if c.closed {
+		return websocket.ErrCloseSent
+	}
+	c.Conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	err := c.Conn.WriteJSON(newMessage(t, data))
-	c.Mtx.Unlock()
+	if _, ok := err.(net.Error); ok {
+		// Closing a hijacked connection does nothing, so end the read loop instead.
+		c.Conn.SetReadDeadline(time.Now())
+	}
 	return err
 }
 

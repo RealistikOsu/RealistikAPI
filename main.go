@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"syscall"
+	"time"
 
 	"github.com/RealistikOsu/RealistikAPI/app"
 	"github.com/RealistikOsu/RealistikAPI/beatmapget"
@@ -47,6 +48,11 @@ func main() {
 	if err != nil {
 		log.Fatalln(err)
 	}
+
+	// The default of two idle connections means reconnecting on every burst.
+	db.SetMaxOpenConns(64)
+	db.SetMaxIdleConns(20)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 
 	db.MapperFunc(func(s string) string {
 		if x, ok := commonClusterfucks[s]; ok {

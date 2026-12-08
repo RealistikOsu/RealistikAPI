@@ -83,6 +83,8 @@ const (
 	mediumAPIAllPosts       = `https://blog.ripple.moe/latest?format=json`
 )
 
+var mediumClient = http.Client{Timeout: 10 * time.Second}
+
 func init() {
 	gob.Register([]blogPost{})
 }
@@ -108,11 +110,12 @@ func BlogPostsGET(md common.MethodData) common.CodeMessager {
 	}
 
 	// get data from medium api
-	resp, err := http.Get(mediumAPIAllPosts)
+	resp, err := mediumClient.Get(mediumAPIAllPosts)
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
+	defer resp.Body.Close()
 
 	// read body and trim the prefix
 	all, err := ioutil.ReadAll(resp.Body)

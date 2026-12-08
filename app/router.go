@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/RealistikOsu/RealistikAPI/common"
@@ -90,7 +91,7 @@ func wrap(handle fasthttp.RequestHandler) fasthttp.RequestHandler {
 			// switch color to colorError if statusCode is in [500;600)
 			color := colorOk
 			statusCode := c.Response.StatusCode()
-			doggo.Timing("request.time", time.Since(start), []string{fmt.Sprintf("status:%dxx", statusCode/100)})
+			doggo.Timing("request.time", time.Since(start), []string{"status:" + strconv.Itoa(statusCode/100) + "xx"})
 			if statusCode >= 500 && statusCode < 600 {
 				color = colorError
 			}
@@ -100,7 +101,7 @@ func wrap(handle fasthttp.RequestHandler) fasthttp.RequestHandler {
 				c.Response.Header.Add("Vary", "Accept-Encoding")
 				b := c.Response.Body()
 				c.Response.ResetBody()
-				fasthttp.WriteGzip(c.Response.BodyWriter(), b)
+				fasthttp.WriteGzipLevel(c.Response.BodyWriter(), b, fasthttp.CompressBestSpeed)
 			}
 
 			// print stuff

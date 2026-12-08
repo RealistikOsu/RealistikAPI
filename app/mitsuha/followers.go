@@ -61,13 +61,6 @@ func FollowersGET(md common.MethodData) common.CodeMessager {
 		return common.SimpleResponse(403, "This feature is restricted to RealistikOsu supporters only.")
 	}
 
-	var myFrienders []int
-	err := md.DB.Select(&myFrienders, "SELECT user2 FROM users_relationships WHERE user1 = ?", md.ID())
-	if err != nil {
-		md.Err(err)
-		return common.SimpleResponse(500, "An error occurred. Trying again may work. If it doesn't, yell at this Mitsuha instance admin and tell them to fix the API.")
-	}
-
 	myFriendsQuery := MyFriendsQuery
 	myFriendsQuery += common.Sort(md, common.SortConfiguration{
 		Allowed: []string{
@@ -87,16 +80,9 @@ func FollowersGET(md common.MethodData) common.CodeMessager {
 
 	myFriends := make([]friendData, 0)
 
-	myFollowers := make(map[int]bool)
-	for _, id := range myFrienders {
-		myFollowers[id] = true
-	}
-
 	defer results.Close()
 	for results.Next() {
-		newFriend := friendPuts(md, results)
-		newFriend.IsSubbed = myFollowers[newFriend.ID]
-		myFriends = append(myFriends, newFriend)
+		myFriends = append(myFriends, friendPuts(md, results))
 	}
 	if err := results.Err(); err != nil {
 		md.Err(err)

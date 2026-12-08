@@ -57,8 +57,13 @@ func GetUser(c *fasthttp.RequestCtx, db *sqlx.DB) {
 		return
 	}
 
-	user.Rank = int(R.ZRevRank(context.Background(), "ripple:leaderboard:"+mode, strconv.Itoa(user.UserID)).Val()) + 1
-	user.CountryRank = int(R.ZRevRank(context.Background(), "ripple:leaderboard:"+mode+":"+strings.ToLower(user.Country), strconv.Itoa(user.UserID)).Val()) + 1
+	ctx := context.Background()
+	pipe := R.Pipeline()
+	rank := pipe.ZRevRank(ctx, "ripple:leaderboard:"+mode, strconv.Itoa(user.UserID))
+	countryRank := pipe.ZRevRank(ctx, "ripple:leaderboard:"+mode+":"+strings.ToLower(user.Country), strconv.Itoa(user.UserID))
+	pipe.Exec(ctx)
+	user.Rank = int(rank.Val()) + 1
+	user.CountryRank = int(countryRank.Val()) + 1
 	user.Level = ocl.GetLevelPrecise(user.TotalScore)
 
 	json(c, 200, []osuapi.User{user})

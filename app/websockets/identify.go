@@ -2,7 +2,6 @@ package websockets
 
 import (
 	"crypto/md5"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 
@@ -33,18 +32,20 @@ func Identify(c *conn, message incomingMessage) {
 		return
 	}
 
-	var wsu websocketUser
+	// OAuth is gone. Bearer tokens still get the reply they got when the lookup failed.
 	if idMsg.IsBearer {
-		err = getBearerToken(idMsg.Token, &wsu)
-	} else {
-		err = db.Get(&wsu, `
+		c.WriteJSON(TypeUnexpectedError, nil)
+		return
+	}
+
+	var wsu websocketUser
+	err = db.Get(&wsu, `
 SELECT
 	t.user as id, t.privileges as token_privileges,
 	u.username, u.privileges as user_privileges
 FROM tokens t
 INNER JOIN users u ON t.user = u.id
 WHERE t.token = ?`, fmt.Sprintf("%x", md5.Sum([]byte(idMsg.Token))))
-	}
 
 	switch err {
 	case nil:
@@ -69,33 +70,4 @@ WHERE t.token = ?`, fmt.Sprintf("%x", md5.Sum([]byte(idMsg.Token))))
 	c.Mtx.Unlock()
 
 	c.WriteJSON(TypeIdentified, wsu)
-}
-
-func getBearerToken(token string, wsu *websocketUser) error {
-	var x struct {
-		Client string
-		Scope  string
-		Extra  int
-	}
-	err := db.Get(&x, "SELECT client, scope, extra FROM osin_access WHERE access_token = ? LIMIT 1", fmt.Sprintf("%x", sha256.Sum256([]byte(token))))
-	if err != nil {
-		return err
-	}
-
-	var userInfo struct {
-		Username   string
-		Privileges uint64
-	}
-	err = db.Get(&userInfo, "SELECT username, privileges FROM users WHERE id = ? LIMIT 1", x.Extra)
-	if err != nil {
-		return err
-	}
-
-	wsu.ApplicationID = &x.Client
-	wsu.ID = x.Extra
-	wsu.Username = userInfo.Username
-	wsu.UserPrivileges = userInfo.Privileges
-	wsu.TokenPrivileges = uint64(common.OAuthPrivileges(x.Scope))
-
-	return nil
 }

@@ -66,9 +66,10 @@ FROM
 	first_places f
 INNER JOIN
 	users u
-ON u.id = first_places.userid
+ON u.id = f.user_id
 WHERE
-	f.relax = ?
+	f.mode = ?
+	AND f.relax = ?
 	AND u.privileges & 2
 `
 
@@ -98,7 +99,7 @@ func OldestFirstGET(md common.MethodData) common.CodeMessager {
 		resp FirstPlaceResonse
 	)
 
-	md.DB.Get(&resp.Total, count_first_places, c_mode)
+	md.DB.Get(&resp.Total, count_first_places, mode, c_mode)
 
 	rows, err = md.DB.Query(
 		query,

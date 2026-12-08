@@ -1,6 +1,9 @@
 package common
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // PlaybackRate is the speed a score was played at. Only its mod list can set it apart from what the mod bits mean.
 func PlaybackRate(mods int, modsJSON []byte) float32 {
@@ -8,8 +11,10 @@ func PlaybackRate(mods int, modsJSON []byte) float32 {
 		Acronym  string         `json:"acronym"`
 		Settings map[string]any `json:"settings"`
 	}
-	// A score without a list has nothing to decode and leaves it empty.
-	_ = json.Unmarshal(modsJSON, &list)
+	// Only a changed speed needs the list decoded, and most scores have none.
+	if bytes.Contains(modsJSON, []byte(`"speed_change"`)) {
+		_ = json.Unmarshal(modsJSON, &list)
+	}
 
 	for _, mod := range list {
 		switch mod.Acronym {

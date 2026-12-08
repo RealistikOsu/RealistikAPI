@@ -31,14 +31,14 @@ FROM users_beatmap_playcount LEFT JOIN beatmaps USING(beatmap_id)
 LEFT JOIN users ON users_beatmap_playcount.user_id = users.id 
 WHERE ` + whereClause + ` ORDER BY users_beatmap_playcount.playcount DESC ` +
 		common.Paginate(md.Query("p"), md.Query("l"), 100)
+	var r mostPlayedBeatmapResponse
+	md.DB.Get(&r.Total, "SELECT COUNT(id) FROM users_beatmap_playcount WHERE user_id = ? AND game_mode = ?", md.Query("id"), md.Query("mode"))
 	rows, err := md.DB.Query(q, param)
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
 	defer rows.Close()
-	var r mostPlayedBeatmapResponse
-	md.DB.Get(&r.Total, "SELECT COUNT(id) FROM users_beatmap_playcount WHERE user_id = ? AND game_mode = ?", md.Query("id"), md.Query("mode"))
 	for rows.Next() {
 		var mpb mostPlayedBeatmap
 		err = rows.Scan(

@@ -255,18 +255,31 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 		md.Err(err)
 		return Err500
 	}
+	defer tx.Rollback()
+
+	// The backup is copied by column name, so a column scores_removed lacks fails the wipe.
+	var columns string
+	err = tx.Get(&columns, "SELECT GROUP_CONCAT(CONCAT('`', column_name, '`')) FROM information_schema.columns "+
+		"WHERE table_schema = DATABASE() AND table_name = 'scores'")
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
 
 	for _, mode := range data.Modes {
 		if mode < 0 || mode > 3 {
 			continue
 		}
-		_, err = tx.Exec("INSERT INTO scores_removed SELECT * FROM scores WHERE userid = ? AND play_mode = ?", data.ID, mode)
+		_, err = tx.Exec("INSERT INTO scores_removed ("+columns+") SELECT "+columns+
+			" FROM scores WHERE userid = ? AND play_mode = ?", data.ID, mode)
 		if err != nil {
 			md.Err(err)
+			return Err500
 		}
 		_, err = tx.Exec("DELETE FROM scores WHERE userid = ? AND play_mode = ?", data.ID, mode)
 		if err != nil {
 			md.Err(err)
+			return Err500
 		}
 		_, err = tx.Exec(strings.Replace(
 			`UPDATE users_stats SET total_score_MODE = 0, ranked_score_MODE = 0, replays_watched_MODE = 0,
@@ -275,10 +288,12 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 		), data.ID)
 		if err != nil {
 			md.Err(err)
+			return Err500
 		}
 		_, err = tx.Exec("DELETE FROM users_beatmap_playcount WHERE user_id = ? AND game_mode = ?", data.ID, mode)
 		if err != nil {
 			md.Err(err)
+			return Err500
 		}
 	}
 

@@ -21,19 +21,18 @@ type topDonorsResponse struct {
 
 const lbUserQuery = `
 SELECT
-	users.id, users.username, users_stats.username_aka, users.register_datetime, users.privileges, users.latest_activity,
+	users.id, users.username, users_stats.username_aka, users.register_datetime, users.latest_activity,
 	users.country, users.donor_expire
 FROM users
 INNER JOIN users_stats ON users_stats.id = users.id
-WHERE users.privileges >= 4 AND users.privileges != 1048576
+WHERE users.privileges & 4 > 0 AND users.privileges & 8 = 0
 ORDER BY users.donor_expire DESC
+LIMIT 8
 `
 
 func TopDonorsGET(md common.MethodData) common.CodeMessager {
 	var resp topDonorsResponse
 	resp.Code = 200
-
-	var tempUsers []userData
 
 	rows, err := md.DB.Query(lbUserQuery)
 	if err != nil {
@@ -43,36 +42,17 @@ func TopDonorsGET(md common.MethodData) common.CodeMessager {
 	defer rows.Close()
 	for rows.Next() {
 		var u userData
-		var privileges uint64
 		err := rows.Scan(
-			&u.ID, &u.Username, &u.UsernameAKA, &u.RegisteredOn, &privileges, &u.LatestActivity,
+			&u.ID, &u.Username, &u.UsernameAKA, &u.RegisteredOn, &u.LatestActivity,
 			&u.Country, &u.Expiration,
 		)
 		if err != nil {
 			md.Err(err)
 			continue
 		}
-
-		var HasDonor, IsCheat bool
-		HasDonor = common.UserPrivileges(privileges)&common.UserPrivilegeDonor > 0
-		IsCheat = common.UserPrivileges(privileges)&common.AdminPrivilegeAccessRAP > 0
-		if IsCheat {
-			continue
-		}
-		if HasDonor {
-			tempUsers = append(tempUsers, u)
-		} else {
-			continue
-		}
+		resp.Users = append(resp.Users, u)
 	}
 
-	if len(tempUsers) > 8 {
-		sortedUsers := make([]userData, 8)
-		copy(sortedUsers, tempUsers)
-		resp.Users = sortedUsers
-	} else {
-		resp.Users = tempUsers
-	}
 	return resp
 }
 

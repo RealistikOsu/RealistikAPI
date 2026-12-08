@@ -19,32 +19,13 @@ type friendsGETResponse struct {
 // FriendsGET is the API request handler for GET /friends.
 // It retrieves an user's friends, and whether the friendship is mutual or not.
 func FriendsGET(md common.MethodData) common.CodeMessager {
-	var myFrienders []int
-	myFriendersRaw, err := md.DB.Query("SELECT user1 FROM users_relationships WHERE user2 = ?", md.ID())
-	if err != nil {
-		md.Err(err)
-		return Err500
-	}
-	defer myFriendersRaw.Close()
-	for myFriendersRaw.Next() {
-		var i int
-		err := myFriendersRaw.Scan(&i)
-		if err != nil {
-			md.Err(err)
-			continue
-		}
-		myFrienders = append(myFrienders, i)
-	}
-	if err := myFriendersRaw.Err(); err != nil {
-		md.Err(err)
-	}
-
 	myFriendsQuery := `
 SELECT
 	users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
 
 	users_stats.username_aka,
-	users.country
+	users.country,
+	EXISTS(SELECT 1 FROM users_relationships r WHERE r.user1 = users.id AND r.user2 = users_relationships.user1)
 FROM users_relationships
 LEFT JOIN users
 ON users_relationships.user2 = users.id
@@ -73,14 +54,7 @@ WHERE users_relationships.user1=?
 
 	defer results.Close()
 	for results.Next() {
-		newFriend := friendPuts(md, results)
-		for _, uid := range myFrienders {
-			if uid == newFriend.ID {
-				newFriend.IsMutual = true
-				break
-			}
-		}
-		myFriends = append(myFriends, newFriend)
+		myFriends = append(myFriends, friendPuts(md, results))
 	}
 	if err := results.Err(); err != nil {
 		md.Err(err)
@@ -95,7 +69,7 @@ WHERE users_relationships.user1=?
 func friendPuts(md common.MethodData, row *sql.Rows) (user friendData) {
 	var err error
 
-	err = row.Scan(&user.ID, &user.Username, &user.RegisteredOn, &user.Privileges, &user.LatestActivity, &user.UsernameAKA, &user.Country)
+	err = row.Scan(&user.ID, &user.Username, &user.RegisteredOn, &user.Privileges, &user.LatestActivity, &user.UsernameAKA, &user.Country, &user.IsMutual)
 	if err != nil {
 		md.Err(err)
 		return

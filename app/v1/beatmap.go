@@ -176,6 +176,8 @@ func getMultipleBeatmaps(md common.MethodData) common.CodeMessager {
 	return r
 }
 
+const beatmapSearchFilter = "(song_name LIKE ? OR beatmap_md5 LIKE ?) AND mode = ? AND ranked_status_freezed = 1 AND ranked = ?"
+
 func BeatmapSearchGET(md common.MethodData) common.CodeMessager {
 	// search for beatmapsets by name and group by beatmapset_id
 	query := md.Query("query")
@@ -185,15 +187,23 @@ func BeatmapSearchGET(md common.MethodData) common.CodeMessager {
 
 	mode := common.Int(md.Query("mode"))
 	status := common.Int(md.Query("status"))
+	like := "%" + query + "%"
 
 	rows, err := md.DB.Query(`
 		SELECT beatmap_id, beatmapset_id, beatmap_md5, song_name, ar, od, difficulty_std, difficulty_taiko,
 		difficulty_ctb, difficulty_mania, max_combo, hit_length, ranked, ranked_status_freezed, latest_update
 		FROM beatmaps
-		WHERE (song_name LIKE ? OR beatmap_md5 LIKE ?) AND (mode = ? AND ranked_status_freezed = 1 AND ranked = ?)
-		GROUP BY beatmapset_id
-		ORDER BY latest_update DESC
-		LIMIT 100`, "%"+query+"%", "%"+query+"%", mode, status)
+		INNER JOIN (
+			SELECT beatmapset_id, MAX(latest_update) AS set_update
+			FROM beatmaps
+			WHERE `+beatmapSearchFilter+`
+			GROUP BY beatmapset_id
+			ORDER BY set_update DESC, beatmapset_id
+			LIMIT 100
+		) sets USING (beatmapset_id)
+		WHERE `+beatmapSearchFilter+`
+		ORDER BY set_update DESC, beatmapset_id, beatmap_id`,
+		like, like, mode, status, like, like, mode, status)
 
 	if err != nil {
 		md.Err(err)
@@ -201,8 +211,7 @@ func BeatmapSearchGET(md common.MethodData) common.CodeMessager {
 	}
 	defer rows.Close()
 
-	var r beatmapSetSearchResponse
-	var bm beatmapSetData
+	r := beatmapSetSearchResponse{Beatmapsets: []beatmapSetData{}}
 
 	for rows.Next() {
 		var b beatmap
@@ -212,28 +221,21 @@ func BeatmapSearchGET(md common.MethodData) common.CodeMessager {
 			&b.MaxCombo, &b.HitLength, &b.Ranked, &b.RankedStatusFrozen,
 			&b.LatestUpdate,
 		)
-		
+
 		if err != nil {
 			md.Err(err)
 			continue
 		}
 
-		if bm.BeatmapsetID == 0 {
-			bm.BeatmapsetID = b.BeatmapsetID
-		}
-
-		if b.BeatmapsetID != bm.BeatmapsetID {
-			r.Beatmapsets = append(r.Beatmapsets, bm)
-			bm = beatmapSetData{
-				BeatmapsetID: bm.BeatmapsetID,
-				Beatmaps:     []beatmap{},
-			}
+		last := len(r.Beatmapsets) - 1
+		if last < 0 || r.Beatmapsets[last].BeatmapsetID != b.BeatmapsetID {
+			r.Beatmapsets = append(r.Beatmapsets, beatmapSetData{BeatmapsetID: b.BeatmapsetID})
+			last++
 		}
 
 		b.Difficulty = b.Diff2.STD
-		bm.Beatmaps = append(bm.Beatmaps, b)
+		r.Beatmapsets[last].Beatmaps = append(r.Beatmapsets[last].Beatmaps, b)
 	}
-	r.Beatmapsets = append(r.Beatmapsets, bm)
 
 	if err = rows.Err(); err != nil {
 		md.Err(err)
