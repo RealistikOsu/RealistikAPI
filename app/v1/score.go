@@ -56,10 +56,10 @@ SELECT
 	scores%[1]s.completed, scores%[1]s.mods_json,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users_stats.username_aka, users.country, COALESCE(users.name_decoration, '')
+	users.latest_activity, user_profiles.username_aka, users.country, COALESCE(users.name_decoration, '')
 FROM scores%[1]s
 INNER JOIN users ON users.id = scores%[1]s.userid
-INNER JOIN users_stats ON users_stats.id = scores%[1]s.userid
+INNER JOIN user_profiles ON user_profiles.user_id = scores%[1]s.userid
 `
 
 // ScoresGET retrieves the top scores for a certain beatmap.
@@ -156,10 +156,23 @@ var modeNames = [...]string{"std", "taiko", "ctb", "mania"}
 // modeName returns the mode name for the given mode ID, defaulting to "std"
 // for anything out of range.
 func modeName(m int) string {
+	return modeNames[statsMode(m)]
+}
+
+// statsMode and statsVariant give the user_stats key for a request's mode and rx, where anything unknown means osu!
+// and vanilla.
+func statsMode(m int) int {
 	if m < 0 || m >= len(modeNames) {
-		return "std"
+		return 0
 	}
-	return modeNames[m]
+	return m
+}
+
+func statsVariant(rx int) int {
+	if rx == 1 || rx == 2 {
+		return rx
+	}
+	return 0
 }
 
 // rxOfScoreID gives the rx of the table a stable score is in. Ids are unique across the server, as each table

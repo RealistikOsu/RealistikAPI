@@ -64,11 +64,11 @@ func BadgeMembersGET(md common.MethodData) common.CodeMessager {
 	var members badgeMembersData
 
 	err := md.DB.Select(&members.Members, `SELECT users.id, users.username, register_datetime, users.privileges,
-	latest_activity, users_stats.username_aka,
+	latest_activity, user_profiles.username_aka,
 	users.country, COALESCE(users.name_decoration, '') AS name_decoration
 FROM user_badges ub
 INNER JOIN users ON users.id = ub.user
-INNER JOIN users_stats ON users_stats.id = ub.user
+INNER JOIN user_profiles ON user_profiles.user_id = ub.user
 WHERE badge = ?
 ORDER BY id ASC `+common.Paginate(md.Query("p"), md.Query("l"), 50), i)
 

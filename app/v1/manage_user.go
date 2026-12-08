@@ -45,7 +45,7 @@ func UserManageSetAllowedPOST(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 	if data.Allowed == 1 {
-		if err := rebuildCombined(md.R, data.UserID); err != nil {
+		if err := rebuildOverall(md.R, data.UserID); err != nil {
 			md.Err(err)
 			return Err500
 		}
@@ -54,11 +54,11 @@ func UserManageSetAllowedPOST(md common.MethodData) common.CodeMessager {
 	go fixPrivileges(data.UserID, md.DB)
 	query := `
 SELECT users.id, users.username, register_datetime, privileges,
-	latest_activity, users_stats.username_aka,
+	latest_activity, user_profiles.username_aka,
 	users.country
 FROM users
-LEFT JOIN users_stats
-ON users.id=users_stats.id
+LEFT JOIN user_profiles
+ON users.id=user_profiles.user_id
 WHERE users.id=?
 LIMIT 1`
 	return userPutsSingle(md, md.DB.QueryRowx(query, data.UserID))
@@ -112,12 +112,9 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 	q := initQuery
 	var args []interface{}
 
-	// totally did not realise I had to update some fields in users_stats as well
-	// and just copy pasting the above code by prefixing "stats" to every
-	// variable
-	const statsInitQuery = "UPDATE users_stats SET\n"
-	statsQ := statsInitQuery
-	var statsArgs []interface{}
+	const profileInitQuery = "UPDATE user_profiles SET\n"
+	profileQ := profileInitQuery
+	var profileArgs []interface{}
 
 	if common.UserPrivileges(prevUser.Privileges)&common.AdminPrivilegeManageUsers != 0 &&
 		data.ID != md.User.UserID {
@@ -168,12 +165,12 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		md.R.Publish(context.Background(), "peppy:change_username", string(jsonData))
 	}
 	if data.UsernameAKA != nil {
-		statsQ += "username_aka = ?,\n"
-		statsArgs = append(statsArgs, *data.UsernameAKA)
+		profileQ += "username_aka = ?,\n"
+		profileArgs = append(profileArgs, *data.UsernameAKA)
 	}
 	if data.Country != nil {
-		statsQ += "country = ?,\n"
-		statsArgs = append(statsArgs, *data.Country)
+		q += "country = ?,\n"
+		args = append(args, *data.Country)
 		rapLog(md, fmt.Sprintf("has changed %s country to %s", prevUser.Username, *data.Country))
 		appendToUserNotes(md, "country changed to "+*data.Country, data.ID)
 	}
@@ -183,7 +180,7 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		isSilenced = true
 	}
 	if data.ResetUserpage {
-		statsQ += "userpage_content = '',\n"
+		profileQ += "userpage_content = '',\n"
 	}
 
 	if q != initQuery {
@@ -196,10 +193,10 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		}
 
 	}
-	if statsQ != statsInitQuery {
-		statsQ = statsQ[:len(statsQ)-2] + " WHERE id = ? LIMIT 1"
-		statsArgs = append(statsArgs, data.ID)
-		_, err = md.DB.Exec(statsQ, statsArgs...)
+	if profileQ != profileInitQuery {
+		profileQ = profileQ[:len(profileQ)-2] + " WHERE user_id = ? LIMIT 1"
+		profileArgs = append(profileArgs, data.ID)
+		_, err = md.DB.Exec(profileQ, profileArgs...)
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -207,7 +204,7 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	if isUnbanned {
-		if err := rebuildCombined(md.R, data.ID); err != nil {
+		if err := rebuildOverall(md.R, data.ID); err != nil {
 			md.Err(err)
 			return Err500
 		}
@@ -229,9 +226,9 @@ func updateBanBancho(r *redis.Client, user int) error {
 	return r.Publish(context.Background(), "peppy:ban", strconv.Itoa(user)).Err()
 }
 
-// rebuildCombined has the performance service rebuild a player's combined totals and board places.
-func rebuildCombined(r *redis.Client, user int) error {
-	return r.LPush(context.Background(), "osu-queue:performance", fmt.Sprintf(`{"table":"combined","user_id":%d}`, user)).Err()
+// rebuildOverall has the performance service rebuild a player's overall totals and board places.
+func rebuildOverall(r *redis.Client, user int) error {
+	return r.LPush(context.Background(), "osu-queue:performance", fmt.Sprintf(`{"table":"overall","user_id":%d}`, user)).Err()
 }
 
 type wipeUserData struct {
@@ -301,11 +298,9 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 			md.Err(err)
 			return Err500
 		}
-		_, err = tx.Exec(strings.Replace(
-			`UPDATE users_stats SET total_score_MODE = 0, ranked_score_MODE = 0, replays_watched_MODE = 0,
-			playcount_MODE = 0, avg_accuracy_MODE = 0, total_hits_MODE = 0, level_MODE = 0, pp_MODE = 0
-			WHERE id = ?`, "MODE", modeName(mode), -1,
-		), data.ID)
+		_, err = tx.Exec(`UPDATE user_stats SET total_score = 0, ranked_score = 0, replays_watched = 0,
+			playcount = 0, accuracy = 0, total_hits = 0, level = 0, pp = 0
+			WHERE user_id = ? AND client = 0 AND variant = 0 AND mode = ?`, data.ID, mode)
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -322,7 +317,7 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 
-	if err = rebuildCombined(md.R, data.ID); err != nil {
+	if err = rebuildOverall(md.R, data.ID); err != nil {
 		md.Err(err)
 		return Err500
 	}

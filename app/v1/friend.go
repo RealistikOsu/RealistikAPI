@@ -23,14 +23,14 @@ func FriendsGET(md common.MethodData) common.CodeMessager {
 SELECT
 	users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
 
-	users_stats.username_aka,
+	user_profiles.username_aka,
 	users.country,
 	EXISTS(SELECT 1 FROM users_relationships r WHERE r.user1 = users.id AND r.user2 = users_relationships.user1)
 FROM users_relationships
 LEFT JOIN users
 ON users_relationships.user2 = users.id
-LEFT JOIN users_stats
-ON users_relationships.user2=users_stats.id
+LEFT JOIN user_profiles
+ON users_relationships.user2=user_profiles.user_id
 WHERE users_relationships.user1=?
 `
 

@@ -24,11 +24,11 @@ type userData struct {
 }
 
 const userFields = `SELECT users.id, users.username, register_datetime, users.privileges,
-	latest_activity, users_stats.username_aka,
+	latest_activity, user_profiles.username_aka,
 	users.country, users.coins
 FROM users
-INNER JOIN users_stats
-ON users.id=users_stats.id
+INNER JOIN user_profiles
+ON users.id=user_profiles.user_id
 `
 
 // UsersGET is the API handler for GET /users
@@ -81,11 +81,11 @@ func userPutsMulti(md common.MethodData) common.CodeMessager {
 		Where("users.privileges & ? > 0", md.Query("has_privileges")).
 		Where("users.privileges & ? = 0", md.Query("has_not_privileges")).
 		Where("users.country = ?", md.Query("country")).
-		Where("users_stats.username_aka = ?", md.Query("name_aka")).
+		Where("user_profiles.username_aka = ?", md.Query("name_aka")).
 		Where("privileges_groups.name = ?", md.Query("privilege_group")).
 		In("users.id", pm("ids")...).
 		In("users.username_safe", safeUsernameBulk(pm("names"))...).
-		In("users_stats.username_aka", pm("names_aka")...).
+		In("user_profiles.username_aka", pm("names_aka")...).
 		In("users.country", pm("countries")...)
 
 	var extraJoin string
@@ -195,6 +195,44 @@ type generalStats struct {
 	Autopilot userStats `json:"ap"`
 }
 
+func (g *generalStats) at(variant, mode int) *modeData {
+	s := [...]*userStats{&g.Vanilla, &g.Relax, &g.Autopilot}[variant]
+	return [...]*modeData{&s.STD, &s.Taiko, &s.CTB, &s.Mania}[mode]
+}
+
+// loadUserStats fills in a player's stable stats. Relax has no mania and autopilot is osu! only, so those stay empty.
+func loadUserStats(db *sqlx.DB, stats *generalStats, user int) error {
+	rows, err := db.Query(`SELECT variant, mode, ranked_score, total_score, playcount, playtime,
+	replays_watched, total_hits, accuracy, pp, max_combo
+FROM user_stats
+WHERE user_id = ? AND client = 0`, user)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var variant, mode int
+		var m modeData
+		err := rows.Scan(
+			&variant, &mode, &m.RankedScore, &m.TotalScore, &m.PlayCount, &m.PlayTime,
+			&m.ReplaysWatched, &m.TotalHits, &m.Accuracy, &m.PP, &m.MaxCombo,
+		)
+		if err != nil {
+			return err
+		}
+		*stats.at(variant, mode) = m
+	}
+
+	// Relax and autopilot have always reported the vanilla play time.
+	for mode := range modeNames {
+		playTime := stats.at(0, mode).PlayTime
+		stats.at(1, mode).PlayTime = playTime
+		stats.at(2, mode).PlayTime = playTime
+	}
+	return rows.Err()
+}
+
 type userFullResponse struct {
 	common.ResponseBase
 	userData
@@ -261,67 +299,22 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		return *shouldRet
 	}
 
-	// Hellest query I've ever done.
 	query := `
 SELECT
 	users.id, users.username, users.register_datetime, users.privileges, users.latest_activity, users.coins,
-	users_stats.username_aka, users.country, users_stats.play_style, users_stats.favourite_mode,
-	users_stats.custom_badge_icon, users_stats.custom_badge_name, users_stats.can_custom_badge,
-	users_stats.show_custom_badge,
-
-	users_stats.ranked_score_std, users_stats.total_score_std, users_stats.playcount_std, users_stats.playtime_std,
-	users_stats.replays_watched_std, users_stats.total_hits_std,
-	users_stats.avg_accuracy_std, users_stats.pp_std, users_stats.max_combo_std,
-	users_stats.ranked_score_taiko, users_stats.total_score_taiko, users_stats.playcount_taiko, users_stats.playtime_taiko,
-	users_stats.replays_watched_taiko, users_stats.total_hits_taiko,
-	users_stats.avg_accuracy_taiko, users_stats.pp_taiko, users_stats.max_combo_taiko,
-	users_stats.ranked_score_ctb, users_stats.total_score_ctb, users_stats.playcount_ctb, users_stats.playtime_ctb,
-	users_stats.replays_watched_ctb, users_stats.total_hits_ctb,
-	users_stats.avg_accuracy_ctb, users_stats.pp_ctb, users_stats.max_combo_ctb,
-	users_stats.ranked_score_mania, users_stats.total_score_mania, users_stats.playcount_mania, users_stats.playtime_mania,
-	users_stats.replays_watched_mania, users_stats.total_hits_mania,
-	users_stats.avg_accuracy_mania, users_stats.pp_mania, users_stats.max_combo_mania,
-	
-	rx_stats.ranked_score_std, rx_stats.total_score_std, rx_stats.playcount_std, users_stats.playtime_std,
-	rx_stats.replays_watched_std, rx_stats.total_hits_std,
-	rx_stats.avg_accuracy_std, rx_stats.pp_std, rx_stats.max_combo_std,
-	rx_stats.ranked_score_taiko, rx_stats.total_score_taiko, rx_stats.playcount_taiko, users_stats.playtime_taiko,
-	rx_stats.replays_watched_taiko, rx_stats.total_hits_taiko,
-	rx_stats.avg_accuracy_taiko, rx_stats.pp_taiko, rx_stats.max_combo_taiko,
-	rx_stats.ranked_score_ctb, rx_stats.total_score_ctb, rx_stats.playcount_ctb, users_stats.playtime_ctb,
-	rx_stats.replays_watched_ctb, rx_stats.total_hits_ctb,
-	rx_stats.avg_accuracy_ctb, rx_stats.pp_ctb, rx_stats.max_combo_ctb,
-	rx_stats.ranked_score_mania, rx_stats.total_score_mania, rx_stats.playcount_mania, users_stats.playtime_mania,
-	rx_stats.replays_watched_mania, rx_stats.total_hits_mania,
-	rx_stats.avg_accuracy_mania, rx_stats.pp_mania, rx_stats.max_combo_mania,
-
-	ap_stats.ranked_score_std, ap_stats.total_score_std, ap_stats.playcount_std, users_stats.playtime_std,
-	ap_stats.replays_watched_std, ap_stats.total_hits_std,
-	ap_stats.avg_accuracy_std, ap_stats.pp_std, ap_stats.max_combo_std,
-	ap_stats.ranked_score_taiko, ap_stats.total_score_taiko, ap_stats.playcount_taiko, users_stats.playtime_taiko,
-	ap_stats.replays_watched_taiko, ap_stats.total_hits_taiko,
-	ap_stats.avg_accuracy_taiko, ap_stats.pp_taiko, ap_stats.max_combo_taiko,
-	ap_stats.ranked_score_ctb, ap_stats.total_score_ctb, ap_stats.playcount_ctb, users_stats.playtime_ctb,
-	ap_stats.replays_watched_ctb, ap_stats.total_hits_ctb,
-	ap_stats.avg_accuracy_ctb, ap_stats.pp_ctb, ap_stats.max_combo_ctb,
-	ap_stats.ranked_score_mania, ap_stats.total_score_mania, ap_stats.playcount_mania, users_stats.playtime_mania,
-	ap_stats.replays_watched_mania, ap_stats.total_hits_mania,
-	ap_stats.avg_accuracy_mania, ap_stats.pp_mania, ap_stats.max_combo_mania,
+	user_profiles.username_aka, users.country, user_profiles.play_style, user_profiles.favourite_mode,
+	user_profiles.custom_badge_icon, user_profiles.custom_badge_name, user_profiles.can_custom_badge,
+	user_profiles.show_custom_badge,
 
 	users.silence_reason, users.silence_end,
 	users.notes, users.ban_datetime, users.email
 FROM users
-LEFT JOIN users_stats
-ON users.id=users_stats.id
-LEFT JOIN rx_stats
-ON users.id=rx_stats.id
-LEFT JOIN ap_stats
-ON users.id=ap_stats.id
+LEFT JOIN user_profiles
+ON users.id=user_profiles.user_id
 WHERE ` + whereClause + ` AND ` + md.User.OnlyUserPublic(true) + `
 LIMIT 1
 `
 
-	// Fuck.
 	r := userFullResponse{}
 	var (
 		b    singleBadge
@@ -336,54 +329,6 @@ LIMIT 1
 
 		&b.Icon, &b.Name, &can, &show,
 
-		&r.Stats.Vanilla.STD.RankedScore, &r.Stats.Vanilla.STD.TotalScore, &r.Stats.Vanilla.STD.PlayCount, &r.Stats.Vanilla.STD.PlayTime,
-		&r.Stats.Vanilla.STD.ReplaysWatched, &r.Stats.Vanilla.STD.TotalHits,
-		&r.Stats.Vanilla.STD.Accuracy, &r.Stats.Vanilla.STD.PP, &r.Stats.Vanilla.STD.MaxCombo,
-
-		&r.Stats.Vanilla.Taiko.RankedScore, &r.Stats.Vanilla.Taiko.TotalScore, &r.Stats.Vanilla.Taiko.PlayCount, &r.Stats.Vanilla.Taiko.PlayTime,
-		&r.Stats.Vanilla.Taiko.ReplaysWatched, &r.Stats.Vanilla.Taiko.TotalHits,
-		&r.Stats.Vanilla.Taiko.Accuracy, &r.Stats.Vanilla.Taiko.PP, &r.Stats.Vanilla.Taiko.MaxCombo,
-
-		&r.Stats.Vanilla.CTB.RankedScore, &r.Stats.Vanilla.CTB.TotalScore, &r.Stats.Vanilla.CTB.PlayCount, &r.Stats.Vanilla.CTB.PlayTime,
-		&r.Stats.Vanilla.CTB.ReplaysWatched, &r.Stats.Vanilla.CTB.TotalHits,
-		&r.Stats.Vanilla.CTB.Accuracy, &r.Stats.Vanilla.CTB.PP, &r.Stats.Vanilla.CTB.MaxCombo,
-
-		&r.Stats.Vanilla.Mania.RankedScore, &r.Stats.Vanilla.Mania.TotalScore, &r.Stats.Vanilla.Mania.PlayCount, &r.Stats.Vanilla.Mania.PlayTime,
-		&r.Stats.Vanilla.Mania.ReplaysWatched, &r.Stats.Vanilla.Mania.TotalHits,
-		&r.Stats.Vanilla.Mania.Accuracy, &r.Stats.Vanilla.Mania.PP, &r.Stats.Vanilla.Mania.MaxCombo,
-
-		&r.Stats.Relax.STD.RankedScore, &r.Stats.Relax.STD.TotalScore, &r.Stats.Relax.STD.PlayCount, &r.Stats.Relax.STD.PlayTime,
-		&r.Stats.Relax.STD.ReplaysWatched, &r.Stats.Relax.STD.TotalHits,
-		&r.Stats.Relax.STD.Accuracy, &r.Stats.Relax.STD.PP, &r.Stats.Relax.STD.MaxCombo,
-
-		&r.Stats.Relax.Taiko.RankedScore, &r.Stats.Relax.Taiko.TotalScore, &r.Stats.Relax.Taiko.PlayCount, &r.Stats.Relax.Taiko.PlayTime,
-		&r.Stats.Relax.Taiko.ReplaysWatched, &r.Stats.Relax.Taiko.TotalHits,
-		&r.Stats.Relax.Taiko.Accuracy, &r.Stats.Relax.Taiko.PP, &r.Stats.Relax.Taiko.MaxCombo,
-
-		&r.Stats.Relax.CTB.RankedScore, &r.Stats.Relax.CTB.TotalScore, &r.Stats.Relax.CTB.PlayCount, &r.Stats.Relax.CTB.PlayTime,
-		&r.Stats.Relax.CTB.ReplaysWatched, &r.Stats.Relax.CTB.TotalHits,
-		&r.Stats.Relax.CTB.Accuracy, &r.Stats.Relax.CTB.PP, &r.Stats.Relax.CTB.MaxCombo,
-
-		&r.Stats.Relax.Mania.RankedScore, &r.Stats.Relax.Mania.TotalScore, &r.Stats.Relax.Mania.PlayCount, &r.Stats.Relax.Mania.PlayTime,
-		&r.Stats.Relax.Mania.ReplaysWatched, &r.Stats.Relax.Mania.TotalHits,
-		&r.Stats.Relax.Mania.Accuracy, &r.Stats.Relax.Mania.PP, &r.Stats.Relax.Mania.MaxCombo,
-
-		&r.Stats.Autopilot.STD.RankedScore, &r.Stats.Autopilot.STD.TotalScore, &r.Stats.Autopilot.STD.PlayCount, &r.Stats.Autopilot.STD.PlayTime,
-		&r.Stats.Autopilot.STD.ReplaysWatched, &r.Stats.Autopilot.STD.TotalHits,
-		&r.Stats.Autopilot.STD.Accuracy, &r.Stats.Autopilot.STD.PP, &r.Stats.Autopilot.STD.MaxCombo,
-
-		&r.Stats.Autopilot.Taiko.RankedScore, &r.Stats.Autopilot.Taiko.TotalScore, &r.Stats.Autopilot.Taiko.PlayCount, &r.Stats.Autopilot.Taiko.PlayTime,
-		&r.Stats.Autopilot.Taiko.ReplaysWatched, &r.Stats.Autopilot.Taiko.TotalHits,
-		&r.Stats.Autopilot.Taiko.Accuracy, &r.Stats.Autopilot.Taiko.PP, &r.Stats.Autopilot.Taiko.MaxCombo,
-
-		&r.Stats.Autopilot.CTB.RankedScore, &r.Stats.Autopilot.CTB.TotalScore, &r.Stats.Autopilot.CTB.PlayCount, &r.Stats.Autopilot.CTB.PlayTime,
-		&r.Stats.Autopilot.CTB.ReplaysWatched, &r.Stats.Autopilot.CTB.TotalHits,
-		&r.Stats.Autopilot.CTB.Accuracy, &r.Stats.Autopilot.CTB.PP, &r.Stats.Autopilot.CTB.MaxCombo,
-
-		&r.Stats.Autopilot.Mania.RankedScore, &r.Stats.Autopilot.Mania.TotalScore, &r.Stats.Autopilot.Mania.PlayCount, &r.Stats.Autopilot.Mania.PlayTime,
-		&r.Stats.Autopilot.Mania.ReplaysWatched, &r.Stats.Autopilot.Mania.TotalHits,
-		&r.Stats.Autopilot.Mania.Accuracy, &r.Stats.Autopilot.Mania.PP, &r.Stats.Autopilot.Mania.MaxCombo,
-
 		&r.SilenceInfo.Reason, &r.SilenceInfo.End,
 		&r.CMNotes, &r.BanDate, &r.Email,
 	)
@@ -391,6 +336,11 @@ LIMIT 1
 	case err == sql.ErrNoRows:
 		return common.SimpleResponse(404, "That user could not be found!")
 	case err != nil:
+		md.Err(err)
+		return Err500
+	}
+
+	if err := loadUserStats(md.DB, &r.Stats, r.ID); err != nil {
 		md.Err(err)
 		return Err500
 	}
@@ -468,12 +418,13 @@ type userpageResponse struct {
 
 // UserUserpageGET gets an user's userpage, as in the customisable thing.
 func UserUserpageGET(md common.MethodData) common.CodeMessager {
-	shouldRet, whereClause, param := whereClauseUser(md, "users_stats")
+	shouldRet, whereClause, param := whereClauseUser(md, "users")
 	if shouldRet != nil {
 		return *shouldRet
 	}
 	var r userpageResponse
-	err := md.DB.QueryRow("SELECT userpage_content FROM users_stats WHERE "+whereClause+" LIMIT 1", param).Scan(&r.Userpage)
+	err := md.DB.QueryRow("SELECT userpage_content FROM users "+
+		"INNER JOIN user_profiles ON user_profiles.user_id = users.id WHERE "+whereClause+" LIMIT 1", param).Scan(&r.Userpage)
 	switch {
 	case err == sql.ErrNoRows:
 		return common.SimpleResponse(404, "No such user!")
@@ -498,7 +449,7 @@ func UserSelfUserpagePOST(md common.MethodData) common.CodeMessager {
 		return ErrMissingField("data")
 	}
 	cont := common.SanitiseString(*d.Data)
-	_, err := md.DB.Exec("UPDATE users_stats SET userpage_content = ? WHERE id = ? LIMIT 1", cont, md.ID())
+	_, err := md.DB.Exec("UPDATE user_profiles SET userpage_content = ? WHERE user_id = ? LIMIT 1", cont, md.ID())
 	if err != nil {
 		md.Err(err)
 	}

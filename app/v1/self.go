@@ -40,7 +40,7 @@ func UsersSelfFavouriteModeGET(md common.MethodData) common.CodeMessager {
 	if md.ID() == 0 {
 		return f
 	}
-	err := md.DB.QueryRow("SELECT users_stats.favourite_mode FROM users_stats WHERE id = ?", md.ID()).
+	err := md.DB.QueryRow("SELECT favourite_mode FROM user_profiles WHERE user_id = ?", md.ID()).
 		Scan(&f.FavouriteMode)
 	if err != nil {
 		md.Err(err)
@@ -68,7 +68,7 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	var canCustomBadge bool
-	md.DB.QueryRow("SELECT can_custom_badge FROM users_stats WHERE id = ?", md.ID()).Scan(&canCustomBadge)
+	md.DB.QueryRow("SELECT can_custom_badge FROM user_profiles WHERE user_id = ?", md.ID()).Scan(&canCustomBadge)
 
 	// input sanitisation
 	if d.UsernameAKA != nil {
@@ -84,17 +84,17 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 	d.FavouriteMode = intPtrIn(0, d.FavouriteMode, 3)
 
 	q := new(common.UpdateQuery).
-		Add("s.username_aka", d.UsernameAKA).
-		Add("s.favourite_mode", d.FavouriteMode).
-		Add("s.custom_badge_name", d.CustomBadge.Name).
-		Add("s.custom_badge_icon", d.CustomBadge.Icon).
-		Add("s.show_custom_badge", d.CustomBadge.Show).
-		Add("s.play_style", d.PlayStyle).
+		Add("p.username_aka", d.UsernameAKA).
+		Add("p.favourite_mode", d.FavouriteMode).
+		Add("p.custom_badge_name", d.CustomBadge.Name).
+		Add("p.custom_badge_icon", d.CustomBadge.Icon).
+		Add("p.show_custom_badge", d.CustomBadge.Show).
+		Add("p.play_style", d.PlayStyle).
 		Add("u.disabled_comments", d.DisableComments)
 	if q.Fields() == "" {
 		return UsersSelfSettingsGET(md)
 	}
-	_, err := md.DB.Exec("UPDATE users u, users_stats s SET "+q.Fields()+" WHERE s.id = u.id AND u.id = ?", append(q.Parameters, md.ID())...)
+	_, err := md.DB.Exec("UPDATE users u, user_profiles p SET "+q.Fields()+" WHERE p.user_id = u.id AND u.id = ?", append(q.Parameters, md.ID())...)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -139,12 +139,12 @@ func UsersSelfSettingsGET(md common.MethodData) common.CodeMessager {
 	err := md.DB.QueryRow(`
 SELECT
 	u.id, u.username,
-	u.email, s.username_aka, s.favourite_mode,
-	s.show_custom_badge, s.custom_badge_icon,
-	s.custom_badge_name, s.can_custom_badge,
-	s.play_style, u.flags, u.disabled_comments
+	u.email, p.username_aka, p.favourite_mode,
+	p.show_custom_badge, p.custom_badge_icon,
+	p.custom_badge_name, p.can_custom_badge,
+	p.play_style, u.flags, u.disabled_comments
 FROM users u
-LEFT JOIN users_stats s ON u.id = s.id
+LEFT JOIN user_profiles p ON u.id = p.user_id
 WHERE u.id = ?`, md.ID()).Scan(
 		&r.ID, &r.Username,
 		&r.Email, &r.UsernameAKA, &r.FavouriteMode,

@@ -21,10 +21,10 @@ type topDonorsResponse struct {
 
 const lbUserQuery = `
 SELECT
-	users.id, users.username, users_stats.username_aka, users.register_datetime, users.latest_activity,
+	users.id, users.username, user_profiles.username_aka, users.register_datetime, users.latest_activity,
 	users.country, users.donor_expire
 FROM users
-INNER JOIN users_stats ON users_stats.id = users.id
+INNER JOIN user_profiles ON user_profiles.user_id = users.id
 WHERE users.privileges & 4 > 0 AND users.privileges & 8 = 0
 ORDER BY users.donor_expire DESC
 LIMIT 8

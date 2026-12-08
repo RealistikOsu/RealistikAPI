@@ -27,88 +27,44 @@ type leaderboardResponse struct {
 	Users []leaderboardUser `json:"users"`
 }
 
-const rxUserQuery = `
-		SELECT
-			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity, users.coins,
-
-			users_stats.username_aka, users.country, COALESCE(users.name_decoration, ''),
-			users_stats.play_style, users_stats.favourite_mode,
-
-			rx_stats.ranked_score_%[1]s, rx_stats.total_score_%[1]s, rx_stats.playcount_%[1]s,
-			users_stats.replays_watched_%[1]s, users_stats.total_hits_%[1]s,
-			rx_stats.avg_accuracy_%[1]s, rx_stats.pp_%[1]s
-		FROM users
-		INNER JOIN rx_stats ON rx_stats.id = users.id
-		INNER JOIN users_stats ON users_stats.id = users.id `
-
-const apUserQuery = `
-		SELECT
-			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity, users.coins,
-
-			users_stats.username_aka, users.country, COALESCE(users.name_decoration, ''),
-			users_stats.play_style, users_stats.favourite_mode,
-
-			ap_stats.ranked_score_%[1]s, ap_stats.total_score_%[1]s, ap_stats.playcount_%[1]s,
-			users_stats.replays_watched_%[1]s, users_stats.total_hits_%[1]s,
-			ap_stats.avg_accuracy_%[1]s, ap_stats.pp_%[1]s
-		FROM users
-		INNER JOIN ap_stats ON ap_stats.id = users.id
-		INNER JOIN users_stats ON users_stats.id = users.id `
-
+// The totals are the chosen variant's, but replays watched and total hits have always been the vanilla ones.
+// STRAIGHT_JOIN keeps user_stats first, so the sort happens before the joins and not after them.
 const lbUserQuery = `
-		SELECT
+		SELECT STRAIGHT_JOIN
 			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity, users.coins,
 
-			users_stats.username_aka, users.country, COALESCE(users.name_decoration, ''),
-			users_stats.play_style, users_stats.favourite_mode,
+			user_profiles.username_aka, users.country, COALESCE(users.name_decoration, ''),
+			user_profiles.play_style, user_profiles.favourite_mode,
 
-			users_stats.ranked_score_%[1]s, users_stats.total_score_%[1]s, users_stats.playcount_%[1]s,
-			users_stats.replays_watched_%[1]s, users_stats.total_hits_%[1]s,
-			users_stats.avg_accuracy_%[1]s, users_stats.pp_%[1]s
-		FROM users
-		INNER JOIN users_stats ON users_stats.id = users.id `
+			s.ranked_score, s.total_score, s.playcount,
+			vn.replays_watched, vn.total_hits,
+			s.accuracy, s.pp
+		FROM user_stats s
+		INNER JOIN users ON users.id = s.user_id
+		INNER JOIN user_profiles ON user_profiles.user_id = s.user_id
+		INNER JOIN user_stats vn ON vn.user_id = s.user_id AND vn.client = 0 AND vn.variant = 0 AND vn.mode = s.mode
+		WHERE s.client = 0 AND s.variant = ? AND s.mode = ? AND `
 
 const lbCoinsUserQuery = `
 		SELECT
 			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity, users.coins,
 
-			users_stats.username_aka, users.country, COALESCE(users.name_decoration, ''),
-			users_stats.play_style, users_stats.favourite_mode
+			user_profiles.username_aka, users.country, COALESCE(users.name_decoration, ''),
+			user_profiles.play_style, user_profiles.favourite_mode
 
 		FROM users
-		INNER JOIN users_stats ON users_stats.id = users.id `
+		INNER JOIN user_profiles ON user_profiles.user_id = users.id `
 
-func getScoreLb(m string, rx int, p int, l int, country string, sorted string, md *common.MethodData) []leaderboardUser {
-	var query, order, whereClause string
-
-	switch rx {
-	case 1:
-		order = " ORDER BY rx_stats.ranked_score_%[1]s DESC, rx_stats.pp_%[1]s DESC"
-		if country != "" {
-			whereClause = " AND users.country = ?"
-		}
-		query = fmt.Sprintf(rxUserQuery+"WHERE (users.privileges & 3) >= 3"+whereClause+order+" LIMIT %d, %d", m, p*l, l)
-	case 2:
-		order = " ORDER BY ap_stats.ranked_score_%[1]s DESC, ap_stats.pp_%[1]s DESC"
-		if country != "" {
-			whereClause = " AND users.country = ?"
-		}
-		query = fmt.Sprintf(apUserQuery+"WHERE (users.privileges & 3) >= 3"+whereClause+order+" LIMIT %d, %d", m, p*l, l)
-	default:
-		order = " ORDER BY users_stats.ranked_score_%[1]s DESC, users_stats.pp_%[1]s DESC"
-		if country != "" {
-			whereClause = " AND users.country = ?"
-		}
-		query = fmt.Sprintf(lbUserQuery+"WHERE (users.privileges & 3) >= 3"+whereClause+order+" LIMIT %d, %d", m, p*l, l)
-	}
-
-	var rows *sql.Rows
-	var err error
+func getScoreLb(mode int, rx int, p int, l int, country string, sorted string, md *common.MethodData) []leaderboardUser {
+	query := lbUserQuery + "(users.privileges & 3) >= 3"
+	args := []interface{}{statsVariant(rx), statsMode(mode)}
 	if country != "" {
-		rows, err = md.DB.Query(query, country)
-	} else {
-		rows, err = md.DB.Query(query)
+		query += " AND users.country = ?"
+		args = append(args, country)
 	}
+	query += fmt.Sprintf(" ORDER BY s.ranked_score DESC, s.pp DESC LIMIT %d, %d", p*l, l)
+
+	rows, err := md.DB.Query(query, args...)
 	if err != nil {
 		md.Err(err)
 		return make([]leaderboardUser, 0)
@@ -177,7 +133,8 @@ func getCoinLb(p int, l int, country string, sorted string, md *common.MethodDat
 
 // LeaderboardGET gets the leaderboard.
 func LeaderboardGET(md common.MethodData) common.CodeMessager {
-	m := modeName(common.Int(md.Query("mode")))
+	mode := common.Int(md.Query("mode"))
+	m := modeName(mode)
 
 	// md.Query.Country
 	p := common.Int(md.Query("p")) - 1
@@ -204,7 +161,7 @@ func LeaderboardGET(md common.MethodData) common.CodeMessager {
 	}
 
 	if sorted == "score" {
-		response := leaderboardResponse{Users: getScoreLb(m, rx, p, l, country, sorted, &md)}
+		response := leaderboardResponse{Users: getScoreLb(mode, rx, p, l, country, sorted, &md)}
 		response.Code = 200
 		return response
 	}
@@ -227,16 +184,8 @@ func LeaderboardGET(md common.MethodData) common.CodeMessager {
 		return resp
 	}
 
-	var query string
-	switch rx {
-	case 1:
-		query = fmt.Sprintf(rxUserQuery+`WHERE users.id IN (?) ORDER BY rx_stats.pp_%[1]s DESC, rx_stats.ranked_score_%[1]s DESC`, m)
-	case 2:
-		query = fmt.Sprintf(apUserQuery+`WHERE users.id IN (?) ORDER BY ap_stats.pp_%[1]s DESC, ap_stats.ranked_score_%[1]s DESC`, m)
-	default:
-		query = fmt.Sprintf(lbUserQuery+`WHERE users.id IN (?) ORDER BY users_stats.pp_%[1]s DESC, users_stats.ranked_score_%[1]s DESC`, m)
-	}
-	query, params, _ := sqlx.In(query, results)
+	query, params, _ := sqlx.In(lbUserQuery+"s.user_id IN (?) ORDER BY s.pp DESC, s.ranked_score DESC",
+		statsVariant(rx), statsMode(mode), results)
 	rows, err := md.DB.Query(query, params...)
 	if err != nil {
 		md.Err(err)
@@ -331,10 +280,11 @@ func fillUserLevelsAndRanks(r *redis.Client, stats *generalStats, user int, coun
 		global, country *redis.IntCmd
 	}
 	var pending []pendingRank
-	for rx, s := range [...]*userStats{&stats.Vanilla, &stats.Relax, &stats.Autopilot} {
-		for modeID, m := range [...]*modeData{&s.STD, &s.Taiko, &s.CTB, &s.Mania} {
+	for rx := range 3 {
+		for mode, name := range modeNames {
+			m := stats.at(rx, mode)
 			m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-			key := leaderboardKeyPrefix(rx) + modeName(modeID)
+			key := leaderboardKeyPrefix(rx) + name
 			pending = append(pending, pendingRank{
 				m,
 				pipe.ZRevRank(ctx, key, member),

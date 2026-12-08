@@ -83,29 +83,18 @@ type megaStats struct {
 
 // clanStatsQuery returns every member of every clan with the chosen mode's
 // stats, best first, so that one query serves all the clans.
-const clanStatsQuery = `SELECT uc.clan, s.pp_%[1]s, s.ranked_score_%[1]s, s.total_score_%[1]s, s.playcount_%[1]s
+const clanStatsQuery = `SELECT uc.clan, s.pp, s.ranked_score, s.total_score, s.playcount
 FROM user_clans uc
 INNER JOIN users ON users.id = uc.user
-INNER JOIN %[2]s s ON s.id = uc.user
+INNER JOIN user_stats s ON s.user_id = uc.user AND s.client = 0 AND s.variant = ? AND s.mode = ?
 WHERE users.privileges & 1 = 1
-ORDER BY s.pp_%[1]s DESC`
-
-func clanStatsTable(rx int) string {
-	switch rx {
-	case 1:
-		return "rx_stats"
-	case 2:
-		return "ap_stats"
-	default:
-		return "users_stats"
-	}
-}
+ORDER BY s.pp DESC`
 
 // loadClanStats aggregates each clan's weighted pp (0.95 decay per rank
 // position, matching the per-clan pp weighting used elsewhere) plus ranked
 // score/total score/playcount totals for the given mode.
-func loadClanStats(md common.MethodData, rx int, mode string) (map[int]modeData, error) {
-	rows, err := md.DB.Query(fmt.Sprintf(clanStatsQuery, mode, clanStatsTable(rx)))
+func loadClanStats(md common.MethodData, rx int, mode int) (map[int]modeData, error) {
+	rows, err := md.DB.Query(clanStatsQuery, statsVariant(rx), statsMode(mode))
 	if err != nil {
 		return nil, err
 	}
@@ -164,9 +153,8 @@ func AllClanStatsGET(md common.MethodData) common.CodeMessager {
 
 	mode := common.Int(md.Query("m"))
 	rx := common.Int(md.Query("rx"))
-	n := modeName(mode)
 
-	stats, err := loadClanStats(md, rx, n)
+	stats, err := loadClanStats(md, rx, mode)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -229,9 +217,8 @@ func TotalClanStatsGET(md common.MethodData) common.CodeMessager {
 
 	m := common.Int(md.Query("m"))
 	rx := common.Int(md.Query("rx"))
-	n := modeName(m)
 
-	stats, err := loadClanStats(md, rx, n)
+	stats, err := loadClanStats(md, rx, m)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -335,16 +322,20 @@ func ClanInviteGET(md common.MethodData) common.CodeMessager {
 }
 
 const clanMembersSelectBase = `SELECT users.id, users.username, users.register_datetime, users.privileges,
-	latest_activity, users_stats.username_aka,
+	latest_activity, user_profiles.username_aka,
 
-	users.country, COALESCE(users.name_decoration, '') AS name_decoration, users_stats.user_color,
-	users_stats.ranked_score_std, users_stats.total_score_std, users_stats.pp_std, users_stats.playcount_std, users_stats.replays_watched_std, users_stats.total_hits_std,
-	users_stats.ranked_score_taiko, users_stats.total_score_taiko, users_stats.pp_taiko, users_stats.playcount_taiko, users_stats.replays_watched_taiko, users_stats.total_hits_taiko
+	users.country, COALESCE(users.name_decoration, '') AS name_decoration, user_profiles.user_color,
+	std.ranked_score AS ranked_score_std, std.total_score AS total_score_std, std.pp AS pp_std,
+	std.playcount AS playcount_std, std.replays_watched AS replays_watched_std, std.total_hits AS total_hits_std,
+	taiko.ranked_score AS ranked_score_taiko, taiko.total_score AS total_score_taiko, taiko.pp AS pp_taiko,
+	taiko.playcount AS playcount_taiko, taiko.replays_watched AS replays_watched_taiko, taiko.total_hits AS total_hits_taiko
 
 FROM user_clans uc
 INNER JOIN users
 ON users.id = uc.user
-INNER JOIN users_stats ON users_stats.id = uc.user
+INNER JOIN user_profiles ON user_profiles.user_id = uc.user
+INNER JOIN user_stats std ON std.user_id = uc.user AND std.client = 0 AND std.variant = 0 AND std.mode = 0
+INNER JOIN user_stats taiko ON taiko.user_id = uc.user AND taiko.client = 0 AND taiko.variant = 0 AND taiko.mode = 1
 WHERE clan = ?%s
 ORDER BY id ASC `
 

@@ -37,7 +37,7 @@ const MyFriendsQuery = `
 	SELECT             
 		users.id, users.username, users.register_datetime, 
 		users.privileges, users.latest_activity,
-		users_stats.username_aka,
+		user_profiles.username_aka,
 		users.country
 	FROM 
 		users_relationships
@@ -46,9 +46,9 @@ const MyFriendsQuery = `
 	ON 
 		users_relationships.user1 = users.id
 	LEFT JOIN 
-		users_stats
+		user_profiles
 	ON 
-		users_relationships.user1=users_stats.id
+		users_relationships.user1=user_profiles.user_id
 	WHERE 
 		users_relationships.user2=? 
 	AND 

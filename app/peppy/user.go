@@ -4,7 +4,6 @@ package peppy
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strconv"
 
 	"strings"
@@ -30,20 +29,21 @@ func GetUser(c *fasthttp.RequestCtx, db *sqlx.DB) {
 	whereClause, p := genUser(c, db)
 	whereClause = "WHERE " + whereClause
 
-	mode := genmode(query(c, "m"))
+	modeID := genmodei(query(c, "m"))
+	mode := modes[modeID]
 
-	err := db.QueryRow(fmt.Sprintf(
+	err := db.QueryRow(
 		`SELECT
 			users.id, users.username,
-			users_stats.playcount_%s, users_stats.ranked_score_%s, users_stats.total_score_%s,
-			users_stats.pp_%s, users_stats.avg_accuracy_%s,
+			s.playcount, s.ranked_score, s.total_score,
+			s.pp, s.accuracy,
 			users.country
 		FROM users
-		LEFT JOIN users_stats ON users_stats.id = users.id
-		%s
+		LEFT JOIN user_stats s ON s.user_id = users.id AND s.client = 0 AND s.variant = 0 AND s.mode = ?
+		`+whereClause+`
 		LIMIT 1`,
-		mode, mode, mode, mode, mode, whereClause,
-	), p).Scan(
+		modeID, p,
+	).Scan(
 		&user.UserID, &user.Username,
 		&user.Playcount, &user.RankedScore, &user.TotalScore,
 		&user.PP, &user.Accuracy,
