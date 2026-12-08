@@ -127,17 +127,13 @@ func UserPinnedPOST(md common.MethodData) common.CodeMessager {
 	var scorePinned bool
 	var pinDatetime int64 = time.Now().Unix()
 
-	mode := common.Int(md.Query("rx"))
 	scoreid := common.Int(md.Query("score_id"))
+	mode := rxOfScoreID(scoreid)
 
 	exists := []string{
 		"SELECT EXISTS(SELECT 1 FROM scores WHERE id = ? AND completed != 0 AND userid = ?);",
 		"SELECT EXISTS(SELECT 1 FROM scores_relax WHERE id = ? AND completed != 0 AND userid = ?);",
 		"SELECT EXISTS(SELECT 1 FROM scores_ap WHERE id = ? AND completed != 0 AND userid = ?);",
-	}
-
-	if mode < 0 || mode > 2 {
-		return common.SimpleResponse(400, "Invalid playmode")
 	}
 
 	res := common.ResponseBase{}

@@ -44,6 +44,12 @@ func UserManageSetAllowedPOST(md common.MethodData) common.CodeMessager {
 		md.Err(err)
 		return Err500
 	}
+	if data.Allowed == 1 {
+		if err := rebuildCombined(md.R, data.UserID); err != nil {
+			md.Err(err)
+			return Err500
+		}
+	}
 	rapLog(md, fmt.Sprintf("changed UserID:%d's allowed to %d. This was done using the API's terrible ManageSetAllowed.", data.UserID, data.Allowed))
 	go fixPrivileges(data.UserID, md.DB)
 	query := `
@@ -119,6 +125,7 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	var isBanned bool
+	var isUnbanned bool
 	var isSilenced bool
 	if data.Privileges != nil {
 		// If we want to modify privileges other than Normal/Public, we need to have
@@ -137,6 +144,7 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 			args = append(args, time.Now().Unix())
 			isBanned = true
 		}
+		isUnbanned = *data.Privileges&uPublic != 0 && prevUser.Privileges&uPublic == 0
 
 		// If we modified other privileges apart from Normal and Public, we use a generic
 		// "changed user's privileges". Otherwise, we are more descriptive.
@@ -198,6 +206,13 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		}
 	}
 
+	if isUnbanned {
+		if err := rebuildCombined(md.R, data.ID); err != nil {
+			md.Err(err)
+			return Err500
+		}
+	}
+
 	if isBanned || isSilenced {
 		if err := updateBanBancho(md.R, data.ID); err != nil {
 			md.Err(err)
@@ -212,6 +227,11 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 
 func updateBanBancho(r *redis.Client, user int) error {
 	return r.Publish(context.Background(), "peppy:ban", strconv.Itoa(user)).Err()
+}
+
+// rebuildCombined has the performance service rebuild a player's combined totals and board places.
+func rebuildCombined(r *redis.Client, user int) error {
+	return r.LPush(context.Background(), "osu-queue:performance", fmt.Sprintf(`{"table":"combined","user_id":%d}`, user)).Err()
 }
 
 type wipeUserData struct {
@@ -298,6 +318,11 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	if err = tx.Commit(); err != nil {
+		md.Err(err)
+		return Err500
+	}
+
+	if err = rebuildCombined(md.R, data.ID); err != nil {
 		md.Err(err)
 		return Err500
 	}

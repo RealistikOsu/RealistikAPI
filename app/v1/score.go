@@ -91,6 +91,9 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 	}
 
 	rx_ap := common.Int(md.Query("rx"))
+	if id := md.Query("id"); id != "" {
+		rx_ap = rxOfScoreID(common.Int(id))
+	}
 	table := "scores" + rxTableSuffix(rx_ap)
 
 	where.In(table+".id", pm("id")...)
@@ -157,6 +160,19 @@ func modeName(m int) string {
 		return "std"
 	}
 	return modeNames[m]
+}
+
+// rxOfScoreID gives the rx of the table a stable score is in. Ids are unique across the server, as each table
+// counts through a block of its own, and lazer's scores have the block from 1500000000.
+func rxOfScoreID(id int) int {
+	switch {
+	case id >= 2000000000:
+		return 2
+	case id >= 1<<30:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // rxTableSuffix maps an rx query param (0 = vanilla, 1 = relax, 2 =
