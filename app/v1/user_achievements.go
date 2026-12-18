@@ -23,7 +23,7 @@ func LoadAchievementsEvery(db *sqlx.DB, d time.Duration) {
 	for {
 		var loaded []Achievement
 		err := db.Select(&loaded,
-			"SELECT `id`, `name`, `desc`, `file` FROM `ussr_achievements` ORDER BY `id` ASC")
+			"SELECT `id`, `name`, `desc`, `file` FROM `achievements` ORDER BY `id` ASC")
 		if err != nil {
 			common.GenericError(err)
 		} else {
