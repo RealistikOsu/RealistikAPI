@@ -124,6 +124,7 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 	var isBanned bool
 	var isUnbanned bool
 	var isSilenced bool
+	var privilegesChanged bool
 	if data.Privileges != nil {
 		// If we want to modify privileges other than Normal/Public, we need to have
 		// the right privilege ourselves and AdminManageUsers won't suffice.
@@ -134,12 +135,14 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		q += "privileges = ?,\n"
 		args = append(args, *data.Privileges)
 
+		privilegesChanged = *data.Privileges != prevUser.Privileges
+		isBanned = privilegesChanged && *data.Privileges&uint64(common.UserPrivilegeNormal) == 0
+
 		// UserPublic became 0, so banned or restricted
 		const uPublic = uint64(common.UserPrivilegePublic)
 		if *data.Privileges&uPublic == 0 && prevUser.Privileges&uPublic != 0 {
 			q += "ban_datetime = ?,\n"
 			args = append(args, time.Now().Unix())
-			isBanned = true
 		}
 		isUnbanned = *data.Privileges&uPublic != 0 && prevUser.Privileges&uPublic == 0
 
@@ -210,8 +213,18 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 		}
 	}
 
-	if isBanned || isSilenced {
-		if err := updateBanBancho(md.R, data.ID); err != nil {
+	if isBanned {
+		err = tellBancho(md.R, "peppy:ban", strconv.Itoa(data.ID))
+	} else if privilegesChanged {
+		err = tellBancho(md.R, "peppy:refresh_privs", strconv.Itoa(data.ID))
+	}
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	if isSilenced {
+		left := max(0, time.Time(data.SilenceInfo.End).Unix()-time.Now().Unix())
+		if err := tellBancho(md.R, "peppy:silence", fmt.Sprintf("%d:%d", data.ID, left)); err != nil {
 			md.Err(err)
 			return Err500
 		}
@@ -222,8 +235,8 @@ func UserEditPOST(md common.MethodData) common.CodeMessager {
 	return userPutsSingle(md, md.DB.QueryRowx(userFields+" WHERE users.id = ? LIMIT 1", data.ID))
 }
 
-func updateBanBancho(r *redis.Client, user int) error {
-	return r.Publish(context.Background(), "peppy:ban", strconv.Itoa(user)).Err()
+func tellBancho(r *redis.Client, channel, message string) error {
+	return r.Publish(context.Background(), channel, message).Err()
 }
 
 // rebuildOverall has the performance service rebuild a player's overall totals and board places.
