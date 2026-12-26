@@ -47,12 +47,12 @@ func UserPinnedGET(md common.MethodData) common.CodeMessager {
 			beatmaps.max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
 		FROM user_pinned
-		JOIN scores%[1]s ON scores%[1]s.id = scoreid
+		JOIN %[3]s ON scores%[1]s.id = scoreid
 		JOIN beatmaps ON scores%[1]s.beatmap_md5 = beatmaps.beatmap_md5
 		JOIN users ON user_pinned.userid = users.id
 		WHERE user_pinned.userid = ? AND scores%[1]s.play_mode = ? AND %[2]s
 		ORDER BY user_pinned.pin_date DESC
-	`, rxTableSuffix(playmode), md.User.OnlyUserPublic(true)) + common.Paginate(md.Query("p"), md.Query("l"), 100)
+	`, rxTableSuffix(playmode), md.User.OnlyUserPublic(true), stableScores(playmode)) + common.Paginate(md.Query("p"), md.Query("l"), 100)
 
 	rows, err := md.DB.Query(query, userid, mode)
 
@@ -128,16 +128,11 @@ func UserPinnedPOST(md common.MethodData) common.CodeMessager {
 	var pinDatetime int64 = time.Now().Unix()
 
 	scoreid := common.Int(md.Query("score_id"))
-	mode := rxOfScoreID(scoreid)
-
-	exists := []string{
-		"SELECT EXISTS(SELECT 1 FROM scores WHERE id = ? AND completed != 0 AND userid = ?);",
-		"SELECT EXISTS(SELECT 1 FROM scores_relax WHERE id = ? AND completed != 0 AND userid = ?);",
-		"SELECT EXISTS(SELECT 1 FROM scores_ap WHERE id = ? AND completed != 0 AND userid = ?);",
-	}
-
 	res := common.ResponseBase{}
-	err := md.DB.QueryRow(exists[mode], scoreid, md.User.UserID).Scan(&scoreExists)
+	err := md.DB.QueryRow(
+		"SELECT EXISTS(SELECT 1 FROM scores_new WHERE id = ? AND client = 0 AND status != 0 AND user_id = ?)",
+		scoreid, md.User.UserID,
+	).Scan(&scoreExists)
 
 	if err != nil && err != sql.ErrNoRows {
 		md.Err(err)

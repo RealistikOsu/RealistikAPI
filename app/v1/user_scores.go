@@ -34,7 +34,7 @@ const userScoreSelectBase = `
 			beatmaps.difficulty_taiko, beatmaps.difficulty_ctb, beatmaps.difficulty_mania,
 			beatmaps.max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
-		FROM scores%[1]s
+		FROM %[2]s
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores%[1]s.beatmap_md5
 		INNER JOIN users ON users.id = scores%[1]s.userid
 		`
@@ -85,13 +85,13 @@ func UserScoresRecentGET(md common.MethodData) common.CodeMessager {
 			%s
 			%s
 			AND `+md.User.OnlyUserPublic(true)+`
-		ORDER BY %s.id DESC %s`,
-		wc, genModeClause(md), recentClause, table, common.Paginate(md.Query("p"), md.Query("l"), 100),
+		ORDER BY %s.ended_at DESC, %s.id DESC %s`,
+		wc, genModeClause(md), recentClause, table, table, common.Paginate(md.Query("p"), md.Query("l"), 100),
 	), param)
 }
 
 func userScoresPuts(md common.MethodData, rx int, whereClause string, params ...interface{}) common.CodeMessager {
-	rows, err := md.DB.Query(fmt.Sprintf(userScoreSelectBase, rxTableSuffix(rx))+whereClause, params...)
+	rows, err := md.DB.Query(fmt.Sprintf(userScoreSelectBase, rxTableSuffix(rx), stableScores(rx))+whereClause, params...)
 	if err != nil {
 		md.Err(err)
 		return Err500

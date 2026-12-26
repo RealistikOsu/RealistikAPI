@@ -34,7 +34,7 @@ const mostWatchedSelectBase = `
 			beatmaps.difficulty_taiko, beatmaps.difficulty_ctb, beatmaps.difficulty_mania,
 			beatmaps.max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
-		FROM scores%[1]s
+		FROM %[2]s
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores%[1]s.beatmap_md5
 		INNER JOIN users ON users.id = scores%[1]s.userid
 		`
@@ -53,8 +53,7 @@ func MostWatchedScoresGET(md common.MethodData) common.CodeMessager {
 	table := "scores" + rxTableSuffix(rx)
 	mc := genModeClause(md)
 
-	rows, err := md.DB.Query(fmt.Sprintf(
-		mostWatchedSelectBase+`
+	rows, err := md.DB.Query(fmt.Sprintf(mostWatchedSelectBase, rxTableSuffix(rx), stableScores(rx))+fmt.Sprintf(`
 		WHERE %s.completed = 3
 			AND beatmaps.ranked IN (2,3)
 			AND %s.watched_count > 0
@@ -62,7 +61,7 @@ func MostWatchedScoresGET(md common.MethodData) common.CodeMessager {
 			%s
 			AND `+md.User.OnlyUserPublic(true)+`
 		ORDER BY %s.watched_count DESC, %s.pp DESC %s`,
-		rxTableSuffix(rx), table, table, wc, mc, table, table,
+		table, table, wc, mc, table, table,
 		common.Paginate(md.Query("p"), md.Query("l"), 100),
 	), param)
 	if err != nil {

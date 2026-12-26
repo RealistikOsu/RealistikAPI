@@ -95,15 +95,15 @@ func handleNewScore(id string) {
 	}
 
 	var s score
-	err := db.Get(&s, `
+	err := db.Get(&s, fmt.Sprintf(`
 SELECT
 	s.id, s.beatmap_md5, s.score, s.max_combo, s.full_combo, s.mods,
 	s.300_count, s.100_count, s.50_count, s.gekis_count, s.katus_count, s.misses_count,
 	s.time, s.play_mode, s.accuracy, s.pp, s.completed, s.mods_json, s.userid AS user_id,
 	u.username, u.privileges
-FROM scores s
+FROM %s
 INNER JOIN users u ON s.userid = u.id
-WHERE s.id = ?`, id)
+WHERE s.id = ?`, common.StableScores(0, "s")), id)
 	if err != nil {
 		common.GenericError(err)
 		return

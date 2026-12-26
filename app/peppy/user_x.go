@@ -13,7 +13,7 @@ import (
 
 // GetUserRecent retrieves an user's recent scores.
 func GetUserRecent(c *fasthttp.RequestCtx, db *sqlx.DB) {
-	getUserX(c, db, "ORDER BY scores.time DESC", common.InString(1, query(c, "limit"), 50, 10))
+	getUserX(c, db, "ORDER BY scores.ended_at DESC", common.InString(1, query(c, "limit"), 50, 10))
 }
 
 // GetUserBest retrieves an user's best scores.
@@ -36,12 +36,12 @@ func getUserX(c *fasthttp.RequestCtx, db *sqlx.DB, orderBy string, limit int) {
 			scores.gekis_count, scores.katus_count, scores.misses_count,
 			scores.full_combo, scores.mods, users.id, scores.time,
 			scores.pp, scores.accuracy, scores.mods_json
-		FROM scores
+		FROM %s
 		LEFT JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 		LEFT JOIN users ON scores.userid = users.id
 		WHERE %s AND scores.play_mode = ? AND users.privileges & 1 > 0
 		%s
-		LIMIT %d`, whereClause, orderBy, limit,
+		LIMIT %d`, common.StableScores(0, "scores"), whereClause, orderBy, limit,
 	)
 	scores := make([]gusScore, 0, limit)
 	m := genmodei(query(c, "m"))

@@ -46,8 +46,8 @@ type ScoresResponse struct {
 	Scores []MixedBeatmap `json:"scores"`
 }
 
-const topPlaysQuery = `
-SELECT /*+ JOIN_ORDER(scores, beatmaps, users) INDEX(scores scores_mode_top) */
+var topPlaysQuery = `
+SELECT
 	scores.id, scores.beatmap_md5, scores.score,
 	scores.max_combo, scores.full_combo, scores.mods,
 	scores.300_count, scores.100_count, scores.50_count,
@@ -62,7 +62,7 @@ SELECT /*+ JOIN_ORDER(scores, beatmaps, users) INDEX(scores scores_mode_top) */
 	beatmaps.ranked_status_freezed, beatmaps.latest_update,
 
 	users.id, users.username
-FROM scores
+FROM ` + common.StableScores(0, "scores") + `
 INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 INNER JOIN users ON users.id = scores.userid
 WHERE scores.pp > 0 AND scores.completed = '3' AND users.privileges & 1 > 0 AND scores.play_mode = ?

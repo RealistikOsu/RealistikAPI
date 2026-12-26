@@ -44,7 +44,7 @@ SELECT
 	u.id, u.username
 FROM 
 	first_places fp,
-	%s s,
+	%s,
 	beatmaps b,
 	users u
 WHERE 
@@ -82,16 +82,7 @@ func OldestFirstGET(md common.MethodData) common.CodeMessager {
 
 	offset := page_size * page
 
-	table := "scores"
-
-	switch c_mode {
-	case 2:
-		table = "scores_ap"
-	case 1:
-		table = "scores_relax"
-	}
-
-	query := fmt.Sprintf(const_query, table, page_size, offset)
+	query := fmt.Sprintf(const_query, common.StableScores(statsVariant(c_mode), "s"), page_size, offset)
 
 	var (
 		rows *sql.Rows
@@ -191,11 +182,11 @@ func UserFirstGET(md common.MethodData) common.CodeMessager {
 			"beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5, beatmaps.song_name, beatmaps.ar, beatmaps.od, "+
 			"beatmaps.difficulty_std, beatmaps.difficulty_std, beatmaps.difficulty_taiko, beatmaps.difficulty_ctb, beatmaps.difficulty_mania, "+
 			"beatmaps.max_combo, beatmaps.hit_length, beatmaps.ranked, beatmaps.ranked_status_freezed, beatmaps.latest_update "+
-			"FROM first_places, %[1]s, beatmaps "+
+			"FROM first_places, %[3]s, beatmaps "+
 			"WHERE first_places.score_id = %[1]s.id AND %[1]s.completed = 3 AND %[1]s.beatmap_md5 = beatmaps.beatmap_md5 "+
 			"AND first_places.user_id = ? AND %[1]s.play_mode = ? AND first_places.relax = %[2]d "+
 			"ORDER BY %[1]s.time DESC ",
-		table, rx,
+		table, rx, stableScores(rx),
 	)
 	var (
 		r    tuser

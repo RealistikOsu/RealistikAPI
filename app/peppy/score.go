@@ -34,12 +34,12 @@ func GetScores(c *fasthttp.RequestCtx, db *sqlx.DB) {
 	// Table.
 	mods := common.Int(query(c, "mods"))
 	rx := common.Int(query(c, "rx"))
-	var table = "scores"
+	variant := 0
 	if mods&128 > 0 || rx == 1 {
-		table = "scores_relax"
+		variant = 1
 	}
 	if mods&4096 > 0 || rx == 2 {
-		table = "scores_ap"
+		variant = 2
 	}
 
 	var sb = "s.score"
@@ -68,14 +68,14 @@ SELECT
 	s.50_count, s.misses_count, s.gekis_count, s.katus_count,
 	s.max_combo, s.full_combo, s.mods, users.id, s.time, s.pp,
 	s.accuracy, s.mods_json
-FROM %s s
+FROM %s
 INNER JOIN users ON users.id = s.userid
 WHERE s.completed >= ?
   AND users.privileges & 1 > 0
   AND s.beatmap_md5 = ?
   AND s.play_mode = ?
   AND s.mods & ? = ?
-  `, table)+extraWhere+`
+  `, common.StableScores(variant, "s"))+extraWhere+`
 ORDER BY `+sb+` DESC LIMIT `+strconv.Itoa(common.InString(1, query(c, "limit"), 100, 50)),
 		append([]interface{}{completed, beatmapMD5, genmodei(query(c, "m")), mods, mods}, extraParams...)...)
 	if err != nil {

@@ -57,7 +57,7 @@ SELECT
 
 	users.id, users.username, users.register_datetime, users.privileges,
 	users.latest_activity, user_profiles.username_aka, users.country, COALESCE(users.name_decoration, '')
-FROM scores%[1]s
+FROM %[2]s
 INNER JOIN users ON users.id = scores%[1]s.userid
 INNER JOIN user_profiles ON user_profiles.user_id = scores%[1]s.userid
 `
@@ -92,7 +92,8 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 
 	rx_ap := common.Int(md.Query("rx"))
 	if id := md.Query("id"); id != "" {
-		rx_ap = rxOfScoreID(common.Int(id))
+		// An id that isn't there keeps the asked rx, and finds nothing either way.
+		md.DB.Get(&rx_ap, "SELECT variant FROM scores_new WHERE id = ?", common.Int(id))
 	}
 	table := "scores" + rxTableSuffix(rx_ap)
 
@@ -106,7 +107,7 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 	where.WhereRaw(` ` + table + `.completed = '3' AND ` + md.User.OnlyUserPublic(false) + ` ` +
 		genModeClause(md) + ` ` + sort + common.Paginate(md.Query("p"), md.Query("l"), 100))
 
-	rows, err := md.DB.Query(fmt.Sprintf(scoreSelectBase, rxTableSuffix(rx_ap))+where.Clause, where.Params...)
+	rows, err := md.DB.Query(fmt.Sprintf(scoreSelectBase, rxTableSuffix(rx_ap), stableScores(rx_ap))+where.Clause, where.Params...)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -175,22 +176,14 @@ func statsVariant(rx int) int {
 	return 0
 }
 
-// rxOfScoreID gives the rx of the table a stable score is in. Ids are unique across the server, as each table
-// counts through a block of its own, and lazer's scores have the block from 1500000000.
-func rxOfScoreID(id int) int {
-	switch {
-	case id >= 2000000000:
-		return 2
-	case id >= 1<<30:
-		return 1
-	default:
-		return 0
-	}
+// stableScores is what a query that names its scores after rxTableSuffix reads from.
+func stableScores(rx int) string {
+	return common.StableScores(statsVariant(rx), "scores"+rxTableSuffix(rx))
 }
 
 // rxTableSuffix maps an rx query param (0 = vanilla, 1 = relax, 2 =
-// autopilot) to the table/redis-key suffix used to pick the right variant of
-// a table (e.g. "scores" vs "scores_relax" vs "scores_ap").
+// autopilot) to the redis-key suffix used to pick the right variant, and the
+// name a query gives its scores (e.g. "scores" vs "scores_relax").
 func rxTableSuffix(rx int) string {
 	switch rx {
 	case 1:
