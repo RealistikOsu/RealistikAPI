@@ -287,10 +287,10 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 	}
 	defer tx.Rollback()
 
-	// The backup is copied by column name, so a column scores_removed lacks fails the wipe.
+	// The backup is copied by column name, so a column scores_new_removed lacks fails the wipe.
 	var columns string
 	err = tx.Get(&columns, "SELECT GROUP_CONCAT(CONCAT('`', column_name, '`')) FROM information_schema.columns "+
-		"WHERE table_schema = DATABASE() AND table_name = 'scores'")
+		"WHERE table_schema = DATABASE() AND table_name = 'scores_new'")
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -300,13 +300,13 @@ func WipeUserPOST(md common.MethodData) common.CodeMessager {
 		if mode < 0 || mode > 3 {
 			continue
 		}
-		_, err = tx.Exec("INSERT INTO scores_removed ("+columns+") SELECT "+columns+
-			" FROM scores WHERE userid = ? AND play_mode = ?", data.ID, mode)
+		const plays = " FROM scores_new WHERE user_id = ? AND client = 0 AND variant = 0 AND ruleset_id = ?"
+		_, err = tx.Exec("INSERT INTO scores_new_removed ("+columns+") SELECT "+columns+plays, data.ID, mode)
 		if err != nil {
 			md.Err(err)
 			return Err500
 		}
-		_, err = tx.Exec("DELETE FROM scores WHERE userid = ? AND play_mode = ?", data.ID, mode)
+		_, err = tx.Exec("DELETE"+plays, data.ID, mode)
 		if err != nil {
 			md.Err(err)
 			return Err500
