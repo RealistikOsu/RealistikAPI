@@ -76,7 +76,7 @@ WHERE s.completed >= ?
   AND s.play_mode = ?
   AND s.mods & ? = ?
   `, common.StableScores(variant, "s"))+extraWhere+`
-ORDER BY `+sb+` DESC LIMIT `+strconv.Itoa(common.InString(1, query(c, "limit"), 100, 50)),
+ORDER BY `+sb+` DESC, s.time, s.id LIMIT `+strconv.Itoa(common.InString(1, query(c, "limit"), 100, 50)),
 		append([]interface{}{completed, beatmapMD5, genmodei(query(c, "m")), mods, mods}, extraParams...)...)
 	if err != nil {
 		common.Err(c, err)
